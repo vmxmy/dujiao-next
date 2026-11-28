@@ -22,3 +22,5 @@ internal/web/dist/
 # Agents 配置
 .agents/
 skills-lock.json
+# orca-factory gate 报告与运行产物
+.omc/
