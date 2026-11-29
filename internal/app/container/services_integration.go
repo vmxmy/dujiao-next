@@ -3,6 +3,7 @@ package container
 import (
 	catalogmappingbootstrap "github.com/dujiao-next/internal/bootstrap/catalogmapping"
 	telegrambroadcast "github.com/dujiao-next/internal/bootstrap/telegrambroadcast"
+	zovocardbootstrap "github.com/dujiao-next/internal/bootstrap/zovocard"
 	"github.com/dujiao-next/internal/logger"
 	apicredentialapp "github.com/dujiao-next/internal/modules/apicredential/application"
 	auditlogapp "github.com/dujiao-next/internal/modules/auditlog/application"
@@ -38,6 +39,7 @@ import (
 	broadcastapp "github.com/dujiao-next/internal/modules/telegram/broadcast/application"
 	notifyapp "github.com/dujiao-next/internal/modules/telegram/notify/application"
 	notifybotapi "github.com/dujiao-next/internal/modules/telegram/notify/infrastructure/botapi"
+	zovoclient "github.com/dujiao-next/internal/modules/zovocard/infrastructure/zovoclient"
 	"github.com/dujiao-next/internal/platform/database/gormdb"
 )
 
@@ -84,6 +86,23 @@ func (c *Container) initIntegrationServices() {
 	c.ProductMappingService.SetCategoryCreator(c.CategoryService)
 	c.ProductMappingService.SetSettings(c.SettingService)
 	c.SiteConnectionService.SetMarkupReapplier(c.ProductMappingService)
+	zovoCardService, err := zovocardbootstrap.New(zovocardbootstrap.Dependencies{
+		Configs:           c.ZovoCardConfigRepo,
+		Bindings:          c.ZovoCardBindingRepo,
+		Jobs:              c.ZovoCardJobRepo,
+		ImportedCDKs:      c.ZovoCardImportedRepo,
+		CardSecrets:       c.CardSecretRepo,
+		CardSecretBatches: c.CardSecretBatchRepo,
+		Products:          c.ProductRepo,
+		SKUs:              c.ProductSKURepo,
+		Provider:          zovoclient.New(nil),
+		AppSecretKey:      c.Config.App.SecretKey,
+	})
+	if err != nil {
+		logger.Errorw("provider_init_zovocard_failed", "error", err)
+		panic(err)
+	}
+	c.ZovoCardService = zovoCardService
 	c.OrderService.SetProductMappingService(c.ProductMappingService)
 	var downstreamQueue downstreamcallbackcontract.CallbackQueue
 	if c.QueueClient != nil {

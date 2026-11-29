@@ -34,6 +34,8 @@ const (
 	TaskProcurementPollStatus = constants.TaskProcurementPollStatus
 	// TaskProcurementSyncAccepted 采购单定时巡检任务
 	TaskProcurementSyncAccepted = constants.TaskProcurementSyncAccepted
+	// TaskZovoCardReplenish 卡台 CDK 低库存自动补货任务
+	TaskZovoCardReplenish = constants.TaskZovoCardReplenish
 	// TaskDownstreamCallback 下游回调通知任务
 	TaskDownstreamCallback = constants.TaskDownstreamCallback
 	// TaskReconciliationRun 对账执行任务
@@ -181,6 +183,11 @@ func NewUpstreamSyncStockTask() *asynq.Task {
 // NewProcurementSyncAcceptedTask 创建采购单定时巡检任务
 func NewProcurementSyncAcceptedTask() *asynq.Task {
 	return asynq.NewTask(TaskProcurementSyncAccepted, nil)
+}
+
+// NewZovoCardReplenishTask 创建卡台 CDK 自动补货任务
+func NewZovoCardReplenishTask() *asynq.Task {
+	return asynq.NewTask(TaskZovoCardReplenish, nil)
 }
 
 // ProcurementSubmitPayload 采购提交任务载荷

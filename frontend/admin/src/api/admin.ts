@@ -1,6 +1,7 @@
 import { api } from './client'
 import type {
   AdminCategory,
+  ZovoCardBindingInput,
   AdminProduct,
   AdminFulfillment,
   AdminCardSecret,
@@ -636,6 +637,19 @@ export const adminAPI = {
   pingSiteConnection: (id: number) => api.post(`/admin/site-connections/${id}/ping`),
   updateSiteConnectionStatus: (id: number, data: { is_active?: boolean; status?: string }) => api.put(`/admin/site-connections/${id}/status`, data),
   reapplyConnectionMarkup: (id: number) => api.post(`/admin/site-connections/${id}/reapply-markup`),
+  // ZovoCard CDK import
+  getZovoCardConfig: () => api.get('/admin/zovocard/config'),
+  saveZovoCardConfig: (data: { base_url: string; api_key: string }) => api.put('/admin/zovocard/config', data),
+  testZovoCardConfig: () => api.post('/admin/zovocard/config/test'),
+  getZovoCardPlans: () => api.get('/admin/zovocard/plans'),
+  getZovoCardBindings: (params?: Record<string, unknown>) => api.get('/admin/zovocard/bindings', { params }),
+  createZovoCardBinding: (data: ZovoCardBindingInput) => api.post('/admin/zovocard/bindings', data),
+  updateZovoCardBinding: (id: number, data: ZovoCardBindingInput) => api.put(`/admin/zovocard/bindings/${id}`, data),
+  deleteZovoCardBinding: (id: number) => api.delete(`/admin/zovocard/bindings/${id}`),
+  syncZovoCardBinding: (id: number, data: { limit: number }) => api.post(`/admin/zovocard/bindings/${id}/sync`, data),
+  issueZovoCardBinding: (id: number, data: { count: number }) => api.post(`/admin/zovocard/bindings/${id}/issue`, data),
+  getZovoCardJobs: (params?: Record<string, unknown>) => api.get('/admin/zovocard/jobs', { params }),
+  retryZovoCardJob: (id: number) => api.post(`/admin/zovocard/jobs/${id}/retry`),
   // Product Mappings
   getProductMappings: (params?: Record<string, unknown>) => api.get('/admin/product-mappings', { params }),
   getProductMapping: (id: number) => api.get(`/admin/product-mappings/${id}`),

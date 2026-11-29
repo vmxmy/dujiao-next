@@ -82,6 +82,16 @@ func (c *Consumer) handleProcurementSyncAccepted(_ context.Context, _ *asynq.Tas
 	return nil
 }
 
+// handleZovoCardReplenish 处理卡台 CDK 低库存自动补货的周期任务。
+func (c *Consumer) handleZovoCardReplenish(ctx context.Context, _ *asynq.Task) error {
+	if c == nil || c.ZovoCardService == nil {
+		logger.Debugw("worker_zovocard_replenish_skip_nil")
+		return nil
+	}
+	c.ZovoCardService.RunAutoReplenish(ctx)
+	return nil
+}
+
 // handleDownstreamCallback 处理下游回调发送任务。
 func (c *Consumer) handleDownstreamCallback(ctx context.Context, task *asynq.Task) error {
 	if c == nil || task == nil || c.DownstreamCallbackService == nil {

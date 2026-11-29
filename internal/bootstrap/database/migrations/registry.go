@@ -39,6 +39,7 @@ import (
 	siteconnectiondomain "github.com/dujiao-next/internal/modules/siteconnection/domain"
 	broadcastdomain "github.com/dujiao-next/internal/modules/telegram/broadcast/domain"
 	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
+	zovocarddomain "github.com/dujiao-next/internal/modules/zovocard/domain"
 )
 
 // AutoMigrate owns the application-wide schema registry and ordered data migrations.
@@ -87,6 +88,10 @@ func AutoMigrate() error {
 		&settingsstore.SettingRecord{},
 		&apicredentialdomain.ApiCredential{},
 		&siteconnectiondomain.Connection{},
+		&zovocarddomain.Config{},
+		&zovocarddomain.Binding{},
+		&zovocarddomain.Job{},
+		&zovocarddomain.ImportedCDK{},
 		&mappingdomain.Mapping{},
 		&mappingdomain.SKUMapping{},
 		&procurementdomain.Order{},

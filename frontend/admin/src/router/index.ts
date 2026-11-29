@@ -49,6 +49,12 @@ const routes = [
         meta: { permission: 'GET:/admin/card-secrets' },
       },
       {
+        path: 'zovocard-imports',
+        name: 'zovocard-imports',
+        component: () => import('@/views/admin/ZovoCardImports.vue'),
+        meta: { permission: 'GET:/admin/zovocard/bindings' },
+      },
+      {
         path: 'card-secret-exports',
         name: 'card-secret-exports',
         component: () => import('@/views/admin/CardSecretExports.vue'),
