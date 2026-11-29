@@ -218,7 +218,7 @@ func (s *ReconcileState) IsStale(now time.Time) bool {
 // 从未对账、数据过期、余额不足、成本未知都不放行。
 func (s *ReconcileState) Permit(now time.Time) RestockPermit {
 	switch {
-	case s == nil:
+	case s == nil || s.SucceededAt == nil:
 		return RestockPermit{Reason: "never"}
 	case s.IsStale(now):
 		return RestockPermit{Reason: "stale"}

@@ -126,7 +126,7 @@ func TestPermit(t *testing.T) {
 		want  RestockPermit
 	}{
 		{"never reconciled", nil, RestockPermit{Reason: "never"}},
-		{"never succeeded", &ReconcileState{LastError: "boom"}, RestockPermit{Reason: "stale"}},
+		{"never succeeded", &ReconcileState{LastError: "boom"}, RestockPermit{Reason: "never"}},
 		{"stale", &ReconcileState{SucceededAt: &old, Solvency: SolvencyOK}, RestockPermit{Reason: "stale"}},
 		{"short", &ReconcileState{SucceededAt: &fresh, Solvency: SolvencyShort, VerdictReason: "short"}, RestockPermit{Reason: "short"}},
 		{"unknown", &ReconcileState{SucceededAt: &fresh, Solvency: SolvencyUnknown, VerdictReason: "unknown:rate_missing:PHP"},
