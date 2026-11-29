@@ -114,6 +114,12 @@ func registerPeriodicTasks(scheduler *asynq.Scheduler, consumer *jobconsumer.Con
 		} else {
 			logger.Infow("scheduler_register_zovocard_replenish_ok", "entry_id", entryID)
 		}
+		reconcileEntryID, err := scheduler.Register("@every 10m", queue.NewZovoCardReconcileTask(), asynq.Queue(queue.DefaultQueue))
+		if err != nil {
+			logger.Warnw("scheduler_register_zovocard_reconcile_failed", "error", err)
+		} else {
+			logger.Infow("scheduler_register_zovocard_reconcile_ok", "entry_id", reconcileEntryID)
+		}
 	}
 	if consumer.ProcurementOrderService != nil {
 		task := queue.NewProcurementSyncAcceptedTask()

@@ -2,8 +2,10 @@ package integrationtest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -461,5 +463,64 @@ func TestSaveConfigValidatesCheckoutRate(t *testing.T) {
 				t.Fatalf("want ErrConfigInvalid")
 			}
 		})
+	}
+}
+
+func TestReconcileViewJSONUsesContractFieldNames(t *testing.T) {
+	f := newFixture(t, zovocardapp.BindingInput{Plan: "plus"})
+	f.importUnused(t, 1, 2)
+	f.setStatus(2, "consumed")
+	view := f.reconcile(t)
+
+	raw, err := json.Marshal(view)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	keysOf := func(value any) []string {
+		keys := make([]string, 0)
+		for key := range value.(map[string]any) {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		return keys
+	}
+	state := decoded["state"].(map[string]any)
+	checks := []struct {
+		name string
+		got  []string
+		want []string
+	}{
+		{"view", keysOf(decoded), []string{"dead_codes", "restock_permit", "stale", "state"}},
+		{"state", keysOf(state), []string{
+			"fail_streak", "held_count", "last_error", "last_run_at", "liability_minor", "missing_count", "plans",
+			"sold_dead_count", "sold_unredeemed_count", "solvency", "spendable_minor", "succeeded_at", "unlinked_count",
+			"unverified_count", "updated_at", "verdict_reason", "withdrawn_count",
+		}},
+		{"plan", keysOf(state["plans"].([]any)[0]), []string{"cost_minor", "imported_unused", "known", "liability_minor", "plan", "price", "unused"}},
+		{"price", keysOf(state["plans"].([]any)[0].(map[string]any)["price"]), []string{"amount_minor", "currency"}},
+		{"permit", keysOf(decoded["restock_permit"]), []string{"allowed", "reason"}},
+		{"dead code", keysOf(decoded["dead_codes"].([]any)[0]), []string{
+			"card_secret_id", "dead_at", "dead_status", "plan", "product_id", "provider_cdk_id", "sku_id", "withdrawn",
+		}},
+	}
+	for _, check := range checks {
+		if !reflect.DeepEqual(check.got, check.want) {
+			t.Errorf("%s keys = %v, want %v", check.name, check.got, check.want)
+		}
+	}
+
+	config, err := f.service.GetConfig()
+	if err != nil {
+		t.Fatalf("get config: %v", err)
+	}
+	rawConfig, _ := json.Marshal(config)
+	var decodedConfig map[string]any
+	_ = json.Unmarshal(rawConfig, &decodedConfig)
+	if decodedConfig["checkout_currency"] != "PHP" || decodedConfig["checkout_minor_per_u"] != float64(5820) {
+		t.Errorf("config json = %s", rawConfig)
 	}
 }
