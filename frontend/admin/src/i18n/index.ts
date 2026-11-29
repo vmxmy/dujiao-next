@@ -2287,7 +2287,7 @@ const messages = {
             no: '否',
             manual: '已售出，需人工售后',
             empty: '暂无失效码',
-            statuses: { consumed: '已被兑换' },
+            statuses: { consumed: '已被兑换', reserved: '兑换处理中', review: '卡台核验中', frozen: '卡台已冻结', disabled: '卡台已停用' },
           },
         },
         bindings: {
@@ -7140,7 +7140,7 @@ const messages = {
             no: '否',
             manual: '已售出，需人工售後',
             empty: '暫無失效碼',
-            statuses: { consumed: '已被兌換' },
+            statuses: { consumed: '已被兌換', reserved: '兌換處理中', review: '卡台核驗中', frozen: '卡台已凍結', disabled: '卡台已停用' },
           },
         },
         bindings: {
@@ -11993,7 +11993,7 @@ const messages = {
             no: 'No',
             manual: 'Already sold, needs manual after-sales',
             empty: 'No dead codes',
-            statuses: { consumed: 'Redeemed' },
+            statuses: { consumed: 'Redeemed', reserved: 'Redemption in progress', review: 'Under ZovoCard review', frozen: 'Frozen by ZovoCard', disabled: 'Disabled on ZovoCard' },
           },
         },
         bindings: {
