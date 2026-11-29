@@ -334,3 +334,75 @@ func TestAutoReplenishTopsUpToTargetWithinDailyLimit(t *testing.T) {
 		t.Fatalf("issue calls = %d, want 1", len(f.provider.issueKeys))
 	}
 }
+
+func (f *fixture) deleteSecretsOf(t *testing.T, providerIDs ...int64) {
+	t.Helper()
+	ids := make([]uint, 0, len(providerIDs))
+	for _, id := range providerIDs {
+		ids = append(ids, f.imported(t, id).CardSecretID)
+	}
+	deleted, err := cardsecretgormstore.New(f.db).BatchDeleteByIDs(ids)
+	if err != nil || deleted != int64(len(ids)) {
+		t.Fatalf("delete secrets of %v: deleted=%d err=%v", providerIDs, deleted, err)
+	}
+}
+
+func (f *fixture) syncAll(t *testing.T) *zovocarddomain.Job {
+	t.Helper()
+	job, err := f.service.SyncExisting(context.Background(), zovocardapp.SyncInput{BindingID: f.binding.ID, Limit: 10})
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	return job
+}
+
+func TestSyncReimportsCodesDeletedBeforeSale(t *testing.T) {
+	f := newFixture(t, zovocardapp.BindingInput{Plan: "plus"})
+	f.addUnused(1, 2, 3)
+	if job := f.syncAll(t); job.Imported != 3 {
+		t.Fatalf("first sync imported = %d, want 3", job.Imported)
+	}
+	oldSecretIDs := map[int64]uint{1: f.imported(t, 1).CardSecretID, 2: f.imported(t, 2).CardSecretID}
+	f.deleteSecretsOf(t, 1, 2)
+
+	job := f.syncAll(t)
+
+	if job.Imported != 2 || job.CardSecretBatchID == nil {
+		t.Fatalf("second sync: want 2 imported into a new batch, got %+v", job)
+	}
+	if got := f.availableSecrets(t); got != 3 {
+		t.Fatalf("available secrets = %d, want 3", got)
+	}
+	var rows int64
+	if err := f.db.Model(&zovocarddomain.ImportedCDK{}).Count(&rows).Error; err != nil || rows != 3 {
+		t.Fatalf("imported rows = %d err=%v, want 3", rows, err)
+	}
+	for id, oldID := range oldSecretIDs {
+		record := f.imported(t, id)
+		secret := f.secretOf(t, id)
+		if record.CardSecretID == oldID || secret.DeletedAt != nil || secret.Status != cardsecretdomain.StatusAvailable ||
+			secret.Secret != fmt.Sprintf("ZC-%d-FULLCODE", id) {
+			t.Fatalf("cdk %d must relink to a new live secret: record=%+v secret=%+v", id, record, secret)
+		}
+		if record.JobID != job.ID || record.CardSecretBatchID != *job.CardSecretBatchID || record.DeadStatus != "" || record.DeadAt != nil || record.Withdrawn {
+			t.Fatalf("cdk %d relink must refresh job, batch and reset dead marks: %+v", id, record)
+		}
+	}
+}
+
+func TestSyncStillBlocksSoldCodes(t *testing.T) {
+	f := newFixture(t, zovocardapp.BindingInput{Plan: "plus"})
+	f.addUnused(1)
+	f.syncAll(t)
+	if used, err := cardsecretgormstore.New(f.db).MarkUsed([]uint{f.imported(t, 1).CardSecretID}, 55, time.Now()); err != nil || used != 1 {
+		t.Fatalf("mark used: used=%d err=%v", used, err)
+	}
+	f.deleteSecretsOf(t, 1)
+
+	if job := f.syncAll(t); job.Imported != 0 {
+		t.Fatalf("sold code must stay blocked, imported = %d", job.Imported)
+	}
+	if got := f.availableSecrets(t); got != 0 {
+		t.Fatalf("available secrets = %d, want 0", got)
+	}
+}
