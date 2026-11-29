@@ -60,16 +60,20 @@ func (j *Job) Retryable() bool {
 
 // ImportedCDK 记录已写入卡密库存的卡台 CDK，卡台 CDK ID 全局唯一，防止重复入库。
 type ImportedCDK struct {
-	ID                uint      `gorm:"primarykey" json:"id"`
-	ProviderCDKID     int64     `gorm:"not null;uniqueIndex" json:"provider_cdk_id"`
-	JobID             uint      `gorm:"not null;index" json:"job_id"`
-	BindingID         uint      `gorm:"not null;index" json:"binding_id"`
-	ProductID         uint      `gorm:"not null" json:"product_id"`
-	SKUID             uint      `gorm:"column:sku_id;not null;default:0" json:"sku_id"`
-	CardSecretBatchID uint      `gorm:"not null;index" json:"card_secret_batch_id"`
-	Plan              string    `gorm:"type:varchar(64);not null" json:"plan"`
-	FeeMinor          int64     `gorm:"not null;default:0" json:"fee_minor"`
-	CreatedAt         time.Time `json:"created_at"`
+	ID                uint       `gorm:"primarykey" json:"id"`
+	ProviderCDKID     int64      `gorm:"not null;uniqueIndex" json:"provider_cdk_id"`
+	JobID             uint       `gorm:"not null;index" json:"job_id"`
+	BindingID         uint       `gorm:"not null;index" json:"binding_id"`
+	ProductID         uint       `gorm:"not null" json:"product_id"`
+	SKUID             uint       `gorm:"column:sku_id;not null;default:0" json:"sku_id"`
+	CardSecretBatchID uint       `gorm:"not null;index" json:"card_secret_batch_id"`
+	Plan              string     `gorm:"type:varchar(64);not null" json:"plan"`
+	FeeMinor          int64      `gorm:"not null;default:0" json:"fee_minor"`
+	CardSecretID      uint       `gorm:"not null;default:0;index" json:"card_secret_id"`          // 0 = 对账上线前入库的旧数据，无法逐张对账
+	DeadStatus        string     `gorm:"type:varchar(16);not null;default:''" json:"dead_status"` // 卡台报告的非 unused 状态
+	DeadAt            *time.Time `gorm:"index" json:"dead_at,omitempty"`
+	Withdrawn         bool       `gorm:"not null;default:false" json:"withdrawn"` // false 且 DeadStatus 非空 = 已被订单占用，需要人工售后
+	CreatedAt         time.Time  `json:"created_at"`
 }
 
 func (ImportedCDK) TableName() string {
