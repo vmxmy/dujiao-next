@@ -578,6 +578,74 @@ export interface AdminUserLoginLog {
   created_at: string
 }
 
+// --- ZovoCard CDK import ---
+export interface ZovoCardConfig {
+  base_url: string
+  has_api_key: boolean
+  api_key_hint: string
+  updated_at?: string
+}
+
+export interface ZovoCardConnectionCheck {
+  plan_count: number
+  balance: { balance: string; spendable_balance: string } | null
+}
+
+export interface ZovoCardPlan {
+  key: string
+  label: string
+  enabled: boolean
+  sort_order: number
+  is_credit: boolean
+  service_fee_usd_minor: number
+  checkout_currency: string
+  checkout_amount_minor: number
+}
+
+export interface ZovoCardPlanCatalog {
+  plans: ZovoCardPlan[]
+  payment_regions: { country: string; currency: string }[] | null
+}
+
+export interface ZovoCardBindingInput {
+  product_id: number
+  sku_id: number
+  plan: string
+  payment_country: string
+  auto_replenish: boolean
+  low_stock_threshold: number
+  target_stock: number
+  max_per_run: number
+  daily_limit: number
+}
+
+export interface ZovoCardBinding extends ZovoCardBindingInput {
+  id: number
+  available_stock: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ZovoCardJob {
+  id: number
+  binding_id: number
+  product_id: number
+  sku_id: number
+  plan: string
+  payment_country: string
+  kind: 'sync' | 'issue'
+  trigger: 'manual' | 'auto'
+  status: 'pending' | 'succeeded' | 'failed' | 'uncertain'
+  requested: number
+  imported: number
+  skipped: number
+  fee_minor: number
+  card_secret_batch_id?: number
+  error_message: string
+  finished_at?: string
+  created_at: string
+}
+
 // --- SiteConnection ---
 export interface AdminSiteConnection {
   id: number

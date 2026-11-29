@@ -400,6 +400,7 @@ const (
 	TaskDownstreamCallback          = "downstream:callback"
 	TaskBotNotify                   = "bot:notify"
 	TaskTelegramBroadcast           = "telegram:broadcast"
+	TaskZovoCardReplenish           = "zovocard:replenish"
 )
 
 // Telegram Bot 群发常量
@@ -568,8 +569,9 @@ const (
 
 // 卡密批次来源常量
 const (
-	CardSecretSourceManual = "manual"
-	CardSecretSourceCSV    = "csv"
+	CardSecretSourceManual   = "manual"
+	CardSecretSourceCSV      = "csv"
+	CardSecretSourceZovoCard = "zovocard"
 )
 
 // 导出格式常量

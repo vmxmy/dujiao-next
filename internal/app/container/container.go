@@ -81,6 +81,8 @@ import (
 	uploadapp "github.com/dujiao-next/internal/modules/upload/application"
 	walletapp "github.com/dujiao-next/internal/modules/wallet/application"
 	walletgormstore "github.com/dujiao-next/internal/modules/wallet/infrastructure/gormstore"
+	zovocardapp "github.com/dujiao-next/internal/modules/zovocard/application"
+	zovocardgormstore "github.com/dujiao-next/internal/modules/zovocard/infrastructure/gormstore"
 	"github.com/dujiao-next/internal/queue"
 	"github.com/dujiao-next/internal/shared/mailbrand"
 )
@@ -122,6 +124,10 @@ type Container struct {
 	ResellerStore          *resellergormstore.Store
 	ApiCredentialRepo      apicredentialcontract.Repository
 	SiteConnectionRepo     siteconnectioncontract.Repository
+	ZovoCardConfigRepo     *zovocardgormstore.ConfigStore
+	ZovoCardBindingRepo    *zovocardgormstore.BindingStore
+	ZovoCardJobRepo        *zovocardgormstore.JobStore
+	ZovoCardImportedRepo   *zovocardgormstore.ImportedCDKStore
 	ProductMappingRepo     *mappinggormstore.MappingStore
 	SKUMappingRepo         *mappinggormstore.SKUMappingStore
 	ProcurementOrderRepo   *procurementgormstore.Store
@@ -187,6 +193,7 @@ type Container struct {
 	ResellerOperationsService     *reseller.OperationsService
 	ApiCredentialService          *apicredentialapp.Service
 	SiteConnectionService         *siteconnectionapp.Service
+	ZovoCardService               *zovocardapp.Service
 	ProductMappingService         *mappingapp.Service
 	ProcurementOrderService       *procurementapp.Service
 	DownstreamCallbackService     *downstreamcallbackapp.Service

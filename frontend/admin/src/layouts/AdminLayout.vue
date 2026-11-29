@@ -157,6 +157,12 @@ const navGroups = computed<NavGroup[]>(() => {
           permission: 'GET:/admin/card-secrets',
         },
         {
+          label: t('admin.navItems.zovocardImports'),
+          to: '/zovocard-imports',
+          icon: KeyRound,
+          permission: 'GET:/admin/zovocard/bindings',
+        },
+        {
           label: t('admin.navItems.cardSecretExports'),
           to: '/card-secret-exports',
           icon: Download,
