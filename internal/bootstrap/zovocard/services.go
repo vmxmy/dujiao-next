@@ -77,6 +77,7 @@ func New(deps Dependencies) (*zovocardapp.Service, error) {
 
 		ReconcileStates: deps.ReconcileStates,
 		HeldStock:       deps.CardSecrets,
+		Secrets:         deps.CardSecrets,
 		Notifier:        deps.Notifier,
 	}), nil
 }

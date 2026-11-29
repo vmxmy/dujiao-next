@@ -2,6 +2,7 @@ package gormstore
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	zovocardcontract "github.com/dujiao-next/internal/modules/zovocard/contract"
@@ -136,19 +137,15 @@ func (r *ImportedCDKStore) BindTx(tx *gorm.DB) zovocardcontract.ImportedCDKRepos
 	return &ImportedCDKStore{db: tx}
 }
 
-func (r *ImportedCDKStore) ExistingProviderIDs(ids []int64) (map[int64]bool, error) {
-	existing := make(map[int64]bool, len(ids))
+func (r *ImportedCDKStore) ListByProviderIDs(ids []int64) ([]zovocarddomain.ImportedCDK, error) {
 	if len(ids) == 0 {
-		return existing, nil
+		return nil, nil
 	}
-	var found []int64
-	if err := r.db.Model(&zovocarddomain.ImportedCDK{}).Where("provider_cdk_id IN ?", ids).Pluck("provider_cdk_id", &found).Error; err != nil {
+	var items []zovocarddomain.ImportedCDK
+	if err := r.db.Where("provider_cdk_id IN ?", ids).Find(&items).Error; err != nil {
 		return nil, err
 	}
-	for _, id := range found {
-		existing[id] = true
-	}
-	return existing, nil
+	return items, nil
 }
 
 func (r *ImportedCDKStore) CreateBatch(items []zovocarddomain.ImportedCDK) error {
@@ -156,6 +153,33 @@ func (r *ImportedCDKStore) CreateBatch(items []zovocarddomain.ImportedCDK) error
 		return nil
 	}
 	return r.db.CreateInBatches(&items, 200).Error
+}
+
+func (r *ImportedCDKStore) Relink(items []zovocarddomain.ImportedCDK) error {
+	for _, item := range items {
+		result := r.db.Model(&zovocarddomain.ImportedCDK{}).
+			Where("provider_cdk_id = ?", item.ProviderCDKID).
+			Updates(map[string]interface{}{
+				"job_id":               item.JobID,
+				"binding_id":           item.BindingID,
+				"product_id":           item.ProductID,
+				"sku_id":               item.SKUID,
+				"card_secret_batch_id": item.CardSecretBatchID,
+				"card_secret_id":       item.CardSecretID,
+				"plan":                 item.Plan,
+				"fee_minor":            item.FeeMinor,
+				"dead_status":          "",
+				"dead_at":              nil,
+				"withdrawn":            false,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return fmt.Errorf("relink imported cdk %d: %d rows affected", item.ProviderCDKID, result.RowsAffected)
+		}
+	}
+	return nil
 }
 
 func (r *ImportedCDKStore) ListByCardSecretIDs(ids []uint) ([]zovocarddomain.ImportedCDK, error) {

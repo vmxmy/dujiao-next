@@ -138,10 +138,8 @@ func (s *Service) refresh(ctx context.Context, creds zovocardcontract.Credential
 		return fmt.Errorf("load held stock: %w", err)
 	}
 
-	heldIDs := make(map[int64]bool, len(held))
 	candidates := make([]zovocarddomain.HeldCode, 0)
 	for _, code := range held {
-		heldIDs[code.ProviderCDKID] = true
 		if _, unused := snapshot[code.ProviderCDKID]; !unused {
 			candidates = append(candidates, code)
 		}
@@ -160,14 +158,22 @@ func (s *Service) refresh(ctx context.Context, creds zovocardcontract.Credential
 	if err != nil {
 		return fmt.Errorf("load imported cdks: %w", err)
 	}
+	records := make([]zovocarddomain.ImportedCDK, 0, len(imported))
+	for _, record := range imported {
+		records = append(records, record)
+	}
+	secrets, err := loadSecrets(s.secrets, linkedSecretIDs(records))
+	if err != nil {
+		return fmt.Errorf("load imported secrets: %w", err)
+	}
 	stock := make(map[string]zovocarddomain.PlanStock)
 	soldUnredeemed := 0
 	for id, plan := range snapshot {
 		entry := stock[plan]
 		entry.Unused++
-		if imported[id] {
+		if record, ok := imported[id]; ok {
 			entry.ImportedUnused++
-			if !heldIDs[id] {
+			if zovocarddomain.SoldUnredeemed(secretRow(secrets, record.CardSecretID)) {
 				soldUnredeemed++
 			}
 		}

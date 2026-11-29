@@ -523,3 +523,20 @@ func TestReconcileViewJSONUsesContractFieldNames(t *testing.T) {
 		t.Errorf("config json = %s", rawConfig)
 	}
 }
+
+func TestReconcileSoldUnredeemedIgnoresDeletedUnsoldSecrets(t *testing.T) {
+	f := newFixture(t, zovocardapp.BindingInput{Plan: "plus"})
+	f.importUnused(t, 1, 2, 3, 4)
+	f.deleteSecretsOf(t, 1)
+	f.sellSecretOf(t, 2)
+	if used, err := cardsecretgormstore.New(f.db).MarkUsed([]uint{f.imported(t, 3).CardSecretID}, 98, time.Now()); err != nil || used != 1 {
+		t.Fatalf("mark used: used=%d err=%v", used, err)
+	}
+	f.deleteSecretsOf(t, 3)
+
+	state := f.reconcile(t).State
+
+	if state.SoldUnredeemedCount != 2 {
+		t.Fatalf("sold unredeemed = %d, want 2 (reserved and used, never deleted-unsold or live)", state.SoldUnredeemedCount)
+	}
+}

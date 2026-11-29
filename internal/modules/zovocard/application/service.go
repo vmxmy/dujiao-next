@@ -36,6 +36,7 @@ type Dependencies struct {
 
 	ReconcileStates zovocardcontract.ReconcileStateRepository
 	HeldStock       zovocardcontract.HeldStockReader
+	Secrets         zovocardcontract.SecretStateReader
 	// Notifier 为 nil 时对账照常运行，只是不发告警。
 	Notifier zovocardcontract.AlertNotifier
 }
@@ -56,6 +57,7 @@ type Service struct {
 
 	reconcileStates zovocardcontract.ReconcileStateRepository
 	heldStock       zovocardcontract.HeldStockReader
+	secrets         zovocardcontract.SecretStateReader
 	notifier        zovocardcontract.AlertNotifier
 }
 
@@ -80,6 +82,7 @@ func NewService(deps Dependencies) *Service {
 
 		reconcileStates: deps.ReconcileStates,
 		heldStock:       deps.HeldStock,
+		secrets:         deps.Secrets,
 		notifier:        deps.Notifier,
 	}
 }

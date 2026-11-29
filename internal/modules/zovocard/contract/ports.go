@@ -48,8 +48,10 @@ type JobRepository interface {
 
 // ImportedCDKRepository 记录已入库的卡台 CDK。
 type ImportedCDKRepository interface {
-	ExistingProviderIDs(ids []int64) (map[int64]bool, error)
+	ListByProviderIDs(ids []int64) ([]zovocarddomain.ImportedCDK, error)
 	CreateBatch(items []zovocarddomain.ImportedCDK) error
+	// Relink 把已有导入记录改连到新写入的卡密：按 ProviderCDKID 覆盖归属与卡密关联，并清除失效标记。
+	Relink(items []zovocarddomain.ImportedCDK) error
 	ListByCardSecretIDs(ids []uint) ([]zovocarddomain.ImportedCDK, error)
 	// MarkDead 记录卡台报告的失效状态；只应在事务句柄上与下架一起调用。
 	MarkDead(marks []DeadMark, at time.Time) error
@@ -68,6 +70,11 @@ type DeadMark struct {
 type ReconcileStateRepository interface {
 	Get() (*zovocarddomain.ReconcileState, error)
 	Save(state *zovocarddomain.ReconcileState) error
+}
+
+// SecretStateReader 读取卡密行（含软删除）的当前状态，用来判断导入记录所连卡密的去向。
+type SecretStateReader interface {
+	ListByIDsWithDeleted(ids []uint) ([]cardsecretdomain.Secret, error)
 }
 
 type HeldStockReader interface {
