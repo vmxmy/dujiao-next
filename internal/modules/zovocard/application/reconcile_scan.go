@@ -9,6 +9,7 @@ import (
 
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/logger"
+	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	zovocardcontract "github.com/dujiao-next/internal/modules/zovocard/contract"
 	zovocarddomain "github.com/dujiao-next/internal/modules/zovocard/domain"
 )
@@ -190,16 +191,49 @@ func (s *Service) withdraw(dead []zovocarddomain.DeadCode, at time.Time) (withdr
 	return withdrawn, sold, nil
 }
 
-func (s *Service) importedAmong(ids []int64) (map[int64]bool, error) {
-	imported := make(map[int64]bool)
+func (s *Service) importedAmong(ids []int64) (map[int64]zovocarddomain.ImportedCDK, error) {
+	imported := make(map[int64]zovocarddomain.ImportedCDK)
 	for start := 0; start < len(ids); start += importedLookup {
-		found, err := s.importedCDKs.ExistingProviderIDs(ids[start:min(start+importedLookup, len(ids))])
+		found, err := s.importedCDKs.ListByProviderIDs(ids[start:min(start+importedLookup, len(ids))])
 		if err != nil {
 			return nil, err
 		}
-		for id := range found {
-			imported[id] = true
+		for _, record := range found {
+			imported[record.ProviderCDKID] = record
 		}
 	}
 	return imported, nil
+}
+
+func linkedSecretIDs(records []zovocarddomain.ImportedCDK) []uint {
+	ids := make([]uint, 0, len(records))
+	for _, record := range records {
+		if record.CardSecretID != 0 {
+			ids = append(ids, record.CardSecretID)
+		}
+	}
+	return ids
+}
+
+// loadSecrets 按卡密 ID 读出行，软删除的行也在内。
+func loadSecrets(reader zovocardcontract.SecretStateReader, ids []uint) (map[uint]cardsecretdomain.Secret, error) {
+	rows := make(map[uint]cardsecretdomain.Secret, len(ids))
+	for start := 0; start < len(ids); start += importedLookup {
+		found, err := reader.ListByIDsWithDeleted(ids[start:min(start+importedLookup, len(ids))])
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range found {
+			rows[row.ID] = row
+		}
+	}
+	return rows, nil
+}
+
+func secretRow(rows map[uint]cardsecretdomain.Secret, id uint) *cardsecretdomain.Secret {
+	row, ok := rows[id]
+	if !ok {
+		return nil
+	}
+	return &row
 }

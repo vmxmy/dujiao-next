@@ -174,11 +174,12 @@ func (s *Service) collectUnused(ctx context.Context, creds zovocardcontract.Cred
 		}
 		storable, skipped := splitStorable(matching)
 		prefixOnly += skipped
-		fresh, err := s.withoutImported(s.importedCDKs, storable)
+		plan, err := planImport(s.importedCDKs, s.secrets, storable)
 		if err != nil {
 			return nil, 0, err
 		}
-		collected = append(collected, fresh[:min(len(fresh), limit-len(collected))]...)
+		importable := plan.all()
+		collected = append(collected, importable[:min(len(importable), limit-len(collected))]...)
 		if len(result.Items) < syncPageSize || (result.Total > 0 && page*syncPageSize >= result.Total) {
 			break
 		}
@@ -191,21 +192,22 @@ func (s *Service) persist(job *zovocarddomain.Job, codes []zovocardcontract.CDK,
 	now := s.now()
 	updated := *job
 	err := s.transactions.WithinTransaction(func(tx zovocardcontract.TransactionRepositories) error {
-		fresh, err := s.withoutImported(tx.ImportedCDKs, codes)
+		plan, err := planImport(tx.ImportedCDKs, tx.CardSecrets, codes)
 		if err != nil {
 			return err
 		}
-		updated.Imported = len(fresh)
-		updated.Skipped = prefixOnly + len(codes) - len(fresh)
+		importable := plan.all()
+		updated.Imported = len(importable)
+		updated.Skipped = prefixOnly + len(codes) - len(importable)
 		updated.FeeMinor = 0
 		updated.CardSecretBatchID = nil
-		if len(fresh) > 0 {
-			batchID, err := writeInventory(tx, &updated, fresh, now)
+		if len(importable) > 0 {
+			batchID, err := writeInventory(tx, &updated, plan, now)
 			if err != nil {
 				return err
 			}
 			updated.CardSecretBatchID = &batchID
-			for _, cdk := range fresh {
+			for _, cdk := range importable {
 				updated.FeeMinor += cdk.FeeMinor
 			}
 		}
@@ -220,7 +222,8 @@ func (s *Service) persist(job *zovocarddomain.Job, codes []zovocardcontract.CDK,
 	return &updated, nil
 }
 
-func writeInventory(tx zovocardcontract.TransactionRepositories, job *zovocarddomain.Job, codes []zovocardcontract.CDK, now time.Time) (uint, error) {
+func writeInventory(tx zovocardcontract.TransactionRepositories, job *zovocarddomain.Job, plan importPlan, now time.Time) (uint, error) {
+	codes := plan.all()
 	batch := &cardsecretdomain.Batch{
 		ProductID:  job.ProductID,
 		SKUID:      job.SKUID,
@@ -273,34 +276,64 @@ func writeInventory(tx zovocardcontract.TransactionRepositories, job *zovocarddo
 			CreatedAt:         now,
 		})
 	}
-	if err := tx.ImportedCDKs.CreateBatch(records); err != nil {
+	if err := tx.ImportedCDKs.CreateBatch(records[:len(plan.fresh)]); err != nil {
 		return 0, fmt.Errorf("record imported cdks: %w", err)
+	}
+	if err := tx.ImportedCDKs.Relink(records[len(plan.fresh):]); err != nil {
+		return 0, fmt.Errorf("relink imported cdks: %w", err)
 	}
 	return batch.ID, nil
 }
 
-func (s *Service) withoutImported(repo zovocardcontract.ImportedCDKRepository, codes []zovocardcontract.CDK) ([]zovocardcontract.CDK, error) {
+// importPlan 是一批卡台码相对已导入记录的归类。
+// fresh 从未导入；relink 已有导入记录，但对应卡密被删除且从未卖出，卡台上仍是 unused；其余不再导入。
+type importPlan struct {
+	fresh  []zovocardcontract.CDK
+	relink []zovocardcontract.CDK
+}
+
+// all 先列 fresh 再列 relink，writeInventory 依赖这个顺序切分记录。
+func (p importPlan) all() []zovocardcontract.CDK {
+	return append(append(make([]zovocardcontract.CDK, 0, len(p.fresh)+len(p.relink)), p.fresh...), p.relink...)
+}
+
+func planImport(imported zovocardcontract.ImportedCDKRepository, secrets zovocardcontract.SecretStateReader, codes []zovocardcontract.CDK) (importPlan, error) {
 	if len(codes) == 0 {
-		return nil, nil
+		return importPlan{}, nil
 	}
 	ids := make([]int64, 0, len(codes))
 	for _, cdk := range codes {
 		ids = append(ids, cdk.ID)
 	}
-	existing, err := repo.ExistingProviderIDs(ids)
+	records, err := imported.ListByProviderIDs(ids)
 	if err != nil {
-		return nil, err
+		return importPlan{}, err
 	}
+	existing := make(map[int64]zovocarddomain.ImportedCDK, len(records))
+	for _, record := range records {
+		existing[record.ProviderCDKID] = record
+	}
+	rows, err := loadSecrets(secrets, linkedSecretIDs(records))
+	if err != nil {
+		return importPlan{}, err
+	}
+
+	var plan importPlan
 	seen := make(map[int64]bool, len(codes))
-	fresh := make([]zovocardcontract.CDK, 0, len(codes))
 	for _, cdk := range codes {
-		if existing[cdk.ID] || seen[cdk.ID] {
+		if seen[cdk.ID] {
 			continue
 		}
 		seen[cdk.ID] = true
-		fresh = append(fresh, cdk)
+		record, known := existing[cdk.ID]
+		switch {
+		case !known:
+			plan.fresh = append(plan.fresh, cdk)
+		case record.Released(secretRow(rows, record.CardSecretID)):
+			plan.relink = append(plan.relink, cdk)
+		}
 	}
-	return fresh, nil
+	return plan, nil
 }
 
 // splitStorable 只保留带完整码和卡台 ID 的记录；只有前缀的码无法兑换，不能入库。

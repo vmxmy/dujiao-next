@@ -13,6 +13,8 @@ type Repository interface {
 	List(filter ListFilter) ([]cardsecretdomain.Secret, int64, error)
 	ListIDs(filter ListFilter) ([]uint, error)
 	ListByIDs(ids []uint) ([]cardsecretdomain.Secret, error)
+	// ListByIDsWithDeleted 与 ListByIDs 相同，但软删除的行也返回（DeletedAt 非空），供需要判断卡密去向的调用方使用。
+	ListByIDsWithDeleted(ids []uint) ([]cardsecretdomain.Secret, error)
 	ListIDsByBatchID(batchID uint) ([]uint, error)
 	CountByBatchIDs(batchIDs []uint) ([]BatchStatusCount, error)
 	ListByOrderAndStatus(orderID uint, status string) ([]cardsecretdomain.Secret, error)

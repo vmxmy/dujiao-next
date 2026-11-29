@@ -124,6 +124,18 @@ func (r *Store) ListByIDs(ids []uint) ([]cardsecretdomain.Secret, error) {
 	return items, nil
 }
 
+// ListByIDsWithDeleted 按 ID 列表查询卡密，包含已软删除的行
+func (r *Store) ListByIDsWithDeleted(ids []uint) ([]cardsecretdomain.Secret, error) {
+	if len(ids) == 0 {
+		return []cardsecretdomain.Secret{}, nil
+	}
+	var items []cardsecretdomain.Secret
+	if err := r.db.Where("id IN ?", ids).Order("id asc").Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 // ListIDsByBatchID 按批次查询卡密 ID
 func (r *Store) ListIDsByBatchID(batchID uint) ([]uint, error) {
 	if batchID == 0 {
