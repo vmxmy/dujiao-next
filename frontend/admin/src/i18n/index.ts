@@ -2260,7 +2260,6 @@ const messages = {
             stale: '最近一次成功对账已过期。',
             short: '可消费余额低于负债。',
             rateMissing: '未设置 {currency} 汇率，无法折算负债。请在上方接入配置中填写。',
-            scanIncomplete: '卡台码扫描不完整，无法确认负债。',
             unknown: '无法确认偿付能力（{reason}）。',
           },
           plans: {
@@ -7113,7 +7112,6 @@ const messages = {
             stale: '最近一次成功對帳已過期。',
             short: '可消費餘額低於負債。',
             rateMissing: '未設定 {currency} 匯率，無法折算負債。請在上方接入設定中填寫。',
-            scanIncomplete: '卡台碼掃描不完整，無法確認負債。',
             unknown: '無法確認償付能力（{reason}）。',
           },
           plans: {
@@ -11966,7 +11964,6 @@ const messages = {
             stale: 'The last successful reconcile is out of date.',
             short: 'Spendable balance is below liability.',
             rateMissing: 'No {currency} exchange rate is set, so liability cannot be converted. Set it in the connection settings above.',
-            scanIncomplete: 'The scan of ZovoCard codes is incomplete, so liability cannot be confirmed.',
             unknown: 'Solvency cannot be confirmed ({reason}).',
           },
           plans: {

@@ -22,7 +22,6 @@ describe('permitReasonText', () => {
     expect(permitReasonText(true, '')).toEqual({ key: 'allowed', params: {} })
     expect(permitReasonText(false, 'short').key).toBe('short')
     expect(permitReasonText(false, 'unknown:rate_missing:PHP')).toEqual({ key: 'rateMissing', params: { currency: 'PHP' } })
-    expect(permitReasonText(false, 'unknown:scan_incomplete').key).toBe('scanIncomplete')
     expect(permitReasonText(false, 'unknown:x')).toEqual({ key: 'unknown', params: { reason: 'unknown:x' } })
   })
 })

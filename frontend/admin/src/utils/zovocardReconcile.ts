@@ -23,7 +23,6 @@ export interface PermitReasonText {
 export const permitReasonText = (allowed: boolean, reason: string): PermitReasonText => {
   if (allowed) return { key: 'allowed', params: {} }
   if (reason === 'never' || reason === 'stale' || reason === 'short') return { key: reason, params: {} }
-  if (reason === 'unknown:scan_incomplete') return { key: 'scanIncomplete', params: {} }
   if (reason.startsWith('unknown:rate_missing:')) {
     return { key: 'rateMissing', params: { currency: reason.slice('unknown:rate_missing:'.length) } }
   }
