@@ -108,7 +108,6 @@ func (s *Service) loadHeld() (held []zovocarddomain.HeldCode, unlinked int, err 
 	return held, unlinked, nil
 }
 
-// confirmation 是一轮逐张核实的结果。
 type confirmation struct {
 	dead       []zovocarddomain.DeadCode
 	missing    int
@@ -191,7 +190,6 @@ func (s *Service) withdraw(dead []zovocarddomain.DeadCode, at time.Time) (withdr
 	return withdrawn, sold, nil
 }
 
-// importedAmong 找出这些卡台 CDK ID 中已导入独角的部分。
 func (s *Service) importedAmong(ids []int64) (map[int64]bool, error) {
 	imported := make(map[int64]bool)
 	for start := 0; start < len(ids); start += importedLookup {

@@ -75,7 +75,6 @@ type IssueInput struct {
 	AdminID   uint
 }
 
-// DeadCodeView 是后台对账页列出的一张失效码。
 type DeadCodeView struct {
 	ProviderCDKID int64      `json:"provider_cdk_id"`
 	Plan          string     `json:"plan"`
@@ -87,7 +86,6 @@ type DeadCodeView struct {
 	Withdrawn     bool       `json:"withdrawn"`
 }
 
-// ReconcileView 是后台对账页读取的全部内容。
 type ReconcileView struct {
 	State         *zovocarddomain.ReconcileState `json:"state"` // nil 表示从未对账
 	RestockPermit zovocarddomain.RestockPermit   `json:"restock_permit"`

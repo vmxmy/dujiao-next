@@ -11,7 +11,6 @@ import (
 	zovocarddomain "github.com/dujiao-next/internal/modules/zovocard/domain"
 )
 
-// assess 读取可用余额与套餐兑换价，按配置汇率算出偿付结论。
 func (s *Service) assess(ctx context.Context, creds zovocardcontract.Credentials, rate zovocarddomain.CheckoutRate, stock map[string]zovocarddomain.PlanStock) (zovocarddomain.Solvency, error) {
 	queryCtx, cancel := context.WithTimeout(ctx, providerQueryTimeout)
 	defer cancel()

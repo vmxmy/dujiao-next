@@ -88,7 +88,6 @@ func (r *JobStore) SumIssueRequestedSince(bindingID uint, since time.Time) (int,
 	return int(total), err
 }
 
-// SumIssueRequestedByPlanSince 按套餐统计 since 之后可能已扣费的发码张数（失败任务不计）。
 func (r *JobStore) SumIssueRequestedByPlanSince(since time.Time) (map[string]int, error) {
 	var rows []struct {
 		Plan  string

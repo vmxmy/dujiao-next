@@ -29,7 +29,6 @@ func (f *fixture) reconcile(t *testing.T) *zovocardapp.ReconcileView {
 	return view
 }
 
-// importUnused 在卡台上放 unused 码并同步进独角库存，返回卡台 CDK ID。
 func (f *fixture) importUnused(t *testing.T, ids ...int64) {
 	t.Helper()
 	f.addUnused(ids...)

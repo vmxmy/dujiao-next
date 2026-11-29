@@ -11,7 +11,6 @@ import (
 
 const reconcileStateID = 1
 
-// ReconcileStateStore 持久化唯一一行对账状态。
 type ReconcileStateStore struct {
 	db *gorm.DB
 }
@@ -22,7 +21,6 @@ func NewReconcileStateStore(db *gorm.DB) *ReconcileStateStore {
 	return &ReconcileStateStore{db: db}
 }
 
-// Get 返回对账状态；从未对账时返回 nil, nil。
 func (r *ReconcileStateStore) Get() (*zovocarddomain.ReconcileState, error) {
 	var state zovocarddomain.ReconcileState
 	if err := r.db.First(&state, reconcileStateID).Error; err != nil {
@@ -34,7 +32,6 @@ func (r *ReconcileStateStore) Get() (*zovocarddomain.ReconcileState, error) {
 	return &state, nil
 }
 
-// Save 新建或覆盖唯一一行状态。
 func (r *ReconcileStateStore) Save(state *zovocarddomain.ReconcileState) error {
 	state.ID = reconcileStateID
 	return r.db.Save(state).Error

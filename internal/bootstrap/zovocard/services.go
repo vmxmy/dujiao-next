@@ -48,8 +48,7 @@ type Dependencies struct {
 	Provider          zovocardcontract.Provider
 	AppSecretKey      string
 	ReconcileStates   zovocardcontract.ReconcileStateRepository
-	// Notifier 为 nil 时对账照常运行，只是不发告警。
-	Notifier zovocardcontract.AlertNotifier
+	Notifier          zovocardcontract.AlertNotifier
 }
 
 // New 装配卡台导入服务，并把卡密写入与导入记录绑定到同一事务。

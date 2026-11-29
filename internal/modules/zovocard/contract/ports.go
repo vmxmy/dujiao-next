@@ -70,7 +70,6 @@ type ReconcileStateRepository interface {
 	Save(state *zovocarddomain.ReconcileState) error
 }
 
-// HeldStockReader 读取独角仍在售的卡台来源卡密，由卡密库存仓储满足。
 type HeldStockReader interface {
 	ListAvailableBySource(source string, afterID uint, limit int) ([]cardsecretdomain.Secret, error)
 }

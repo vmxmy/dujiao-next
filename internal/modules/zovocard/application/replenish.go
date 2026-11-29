@@ -104,8 +104,7 @@ type restockGate struct {
 	costsErr   error
 }
 
-// clampToHeadroom 把补货张数压到余量以内：余量 = 快照时的可用余额 - 全部负债 - 快照之后已发码的成本。
-// 对账没有放行、成本未知或余量不足时返回 0。
+// clampToHeadroom 在对账没有放行、成本未知或余量不足时返回 0。
 func (s *Service) clampToHeadroom(ctx context.Context, gate *restockGate, binding *zovocarddomain.Binding, count int) (int, error) {
 	if !gate.permit.Allowed {
 		logger.Infow("zovocard_replenish_paused", "binding_id", binding.ID, "reason", gate.permit.Reason)

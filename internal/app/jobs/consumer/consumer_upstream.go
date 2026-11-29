@@ -92,7 +92,6 @@ func (c *Consumer) handleZovoCardReplenish(ctx context.Context, _ *asynq.Task) e
 	return nil
 }
 
-// handleZovoCardReconcile 处理卡台库存对账与余额核对的周期任务。
 func (c *Consumer) handleZovoCardReconcile(ctx context.Context, _ *asynq.Task) error {
 	if c == nil || c.ZovoCardService == nil {
 		logger.Debugw("worker_zovocard_reconcile_skip_nil")

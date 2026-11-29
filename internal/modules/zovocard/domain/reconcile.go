@@ -44,13 +44,11 @@ const (
 	SolvencyUnknown = "unknown" // 已知负债未超过余额，但有套餐折不出 U 成本
 )
 
-// PlanStock 是一个套餐在卡台上的 unused 码数量。
 type PlanStock struct {
 	Unused         int
 	ImportedUnused int // 其中已导入独角库存的张数
 }
 
-// PlanLiability 是单个套餐的负债明细，后台页面逐行展示。
 type PlanLiability struct {
 	Plan           string        `json:"plan"`
 	Unused         int           `json:"unused"`
@@ -203,19 +201,16 @@ func (ReconcileState) TableName() string {
 	return "zovocard_reconcile_states"
 }
 
-// RestockPermit 是自动补货能否发新码的结论。
 type RestockPermit struct {
 	Allowed bool   `json:"allowed"`
 	Reason  string `json:"reason"` // ok | never | stale | short | unknown:<detail>
 }
 
-// IsStale 表示最近一次成功核对已超过 PermitFreshness。
 func (s *ReconcileState) IsStale(now time.Time) bool {
 	return s.SucceededAt == nil || now.Sub(*s.SucceededAt) > PermitFreshness
 }
 
 // Permit 是「能否自动发新码」的唯一事实来源，没有第二个暂停开关。
-// 从未对账、数据过期、余额不足、成本未知都不放行。
 func (s *ReconcileState) Permit(now time.Time) RestockPermit {
 	switch {
 	case s == nil || s.SucceededAt == nil:

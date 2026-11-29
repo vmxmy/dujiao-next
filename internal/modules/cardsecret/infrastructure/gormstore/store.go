@@ -268,7 +268,6 @@ func (r *Store) BatchDeleteByIDs(ids []uint) (int64, error) {
 	return result.RowsAffected, result.Error
 }
 
-// ListAvailableBySource 按批次来源列出在售卡密。
 func (r *Store) ListAvailableBySource(source string, afterID uint, limit int) ([]cardsecretdomain.Secret, error) {
 	var items []cardsecretdomain.Secret
 	err := r.db.Model(&cardsecretdomain.Secret{}).
@@ -282,7 +281,6 @@ func (r *Store) ListAvailableBySource(source string, afterID uint, limit int) ([
 	return items, nil
 }
 
-// WithdrawAvailable 条件软删：只动 available 且未删除的行，返回实际下架的 id。
 func (r *Store) WithdrawAvailable(ids []uint, at time.Time) ([]uint, error) {
 	if at.IsZero() {
 		at = time.Now()
