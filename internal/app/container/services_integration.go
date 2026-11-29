@@ -91,6 +91,7 @@ func (c *Container) initIntegrationServices() {
 		Bindings:          c.ZovoCardBindingRepo,
 		Jobs:              c.ZovoCardJobRepo,
 		ImportedCDKs:      c.ZovoCardImportedRepo,
+		ReconcileStates:   c.ZovoCardReconcileRepo,
 		CardSecrets:       c.CardSecretRepo,
 		CardSecretBatches: c.CardSecretBatchRepo,
 		Products:          c.ProductRepo,

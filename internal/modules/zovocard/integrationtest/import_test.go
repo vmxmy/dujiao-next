@@ -26,33 +26,79 @@ import (
 )
 
 type fakeProvider struct {
-	issueErrs   []error
-	issueKeys   []string
-	issuedByKey map[string][]zovocardcontract.CDK
-	nextID      int64
-	unused      []zovocardcontract.CDK
+	issueErrs     []error
+	issueKeys     []string
+	issueRequests []zovocardcontract.IssueRequest
+	issuedByKey   map[string][]zovocardcontract.CDK
+	nextID        int64
+
+	// cdks 是卡台上的全部码；ListCDKs 与 FindCDK 都读它。
+	cdks []zovocardcontract.CDK
+	// unlisted 的码不出现在清单里，但按 ID 仍查得到（模拟翻页漏读）。
+	unlisted map[int64]bool
+	// hideAll 模拟换了 API Key：清单为空，按 ID 也查不到。
+	hideAll bool
+	// scanFault 在对账扫描时改写一页清单结果。
+	scanFault func(page int, items []zovocardcontract.CDK, total int) ([]zovocardcontract.CDK, int, error)
+	onFind    func(id int64)
+	findCalls []int64
+	findErr   error
+
+	spendable string
+	plans     []zovocardcontract.Plan
 }
 
 func (f *fakeProvider) ListPlans(context.Context, zovocardcontract.Credentials) (*zovocardcontract.PlanCatalog, error) {
-	return &zovocardcontract.PlanCatalog{}, nil
+	return &zovocardcontract.PlanCatalog{Plans: f.plans}, nil
 }
 
 func (f *fakeProvider) GetBalance(context.Context, zovocardcontract.Credentials) (*zovocardcontract.Balance, error) {
-	return &zovocardcontract.Balance{}, nil
+	return &zovocardcontract.Balance{Balance: f.spendable, SpendableBalance: f.spendable}, nil
 }
 
 func (f *fakeProvider) ListCDKs(_ context.Context, _ zovocardcontract.Credentials, query zovocardcontract.ListCDKsQuery) (*zovocardcontract.CDKPage, error) {
-	start := (query.Page - 1) * query.PageSize
-	if start >= len(f.unused) {
-		return &zovocardcontract.CDKPage{Total: len(f.unused)}, nil
+	matching := make([]zovocardcontract.CDK, 0, len(f.cdks))
+	for _, cdk := range f.cdks {
+		if f.hideAll || f.unlisted[cdk.ID] || (query.Status != "" && cdk.Status != query.Status) || (query.Plan != "" && cdk.Plan != query.Plan) {
+			continue
+		}
+		matching = append(matching, cdk)
 	}
-	end := min(start+query.PageSize, len(f.unused))
-	return &zovocardcontract.CDKPage{Items: f.unused[start:end], Total: len(f.unused)}, nil
+	start := min((query.Page-1)*query.PageSize, len(matching))
+	items := matching[start:min(start+query.PageSize, len(matching))]
+	total := len(matching)
+	if f.scanFault != nil {
+		var err error
+		if items, total, err = f.scanFault(query.Page, items, total); err != nil {
+			return nil, err
+		}
+	}
+	return &zovocardcontract.CDKPage{Items: items, Total: total}, nil
+}
+
+func (f *fakeProvider) FindCDK(_ context.Context, _ zovocardcontract.Credentials, id int64) (*zovocardcontract.CDK, error) {
+	f.findCalls = append(f.findCalls, id)
+	if f.onFind != nil {
+		f.onFind(id)
+	}
+	if f.findErr != nil {
+		return nil, f.findErr
+	}
+	if f.hideAll {
+		return nil, nil
+	}
+	for _, cdk := range f.cdks {
+		if cdk.ID == id {
+			return &cdk, nil
+		}
+	}
+	return nil, nil
 }
 
 // IssueCDKs 模拟卡台幂等：同一个键总是返回同一批码。
 func (f *fakeProvider) IssueCDKs(_ context.Context, _ zovocardcontract.Credentials, request zovocardcontract.IssueRequest, key string) ([]zovocardcontract.CDK, error) {
 	f.issueKeys = append(f.issueKeys, key)
+	f.issueRequests = append(f.issueRequests, request)
 	if len(f.issueErrs) > 0 {
 		err := f.issueErrs[0]
 		f.issueErrs = f.issueErrs[1:]
@@ -65,16 +111,40 @@ func (f *fakeProvider) IssueCDKs(_ context.Context, _ zovocardcontract.Credentia
 	for range request.Count {
 		f.nextID++
 		id := 1000 + f.nextID
-		issued = append(issued, zovocardcontract.CDK{ID: id, Code: fmt.Sprintf("ZC-%d-FULLCODE", id), Plan: request.Plan, FeeMinor: 15})
+		issued = append(issued, zovocardcontract.CDK{ID: id, Code: fmt.Sprintf("ZC-%d-FULLCODE", id), Plan: request.Plan, Status: "unused", FeeMinor: 15})
 	}
 	f.issuedByKey[key] = issued
+	f.cdks = append(f.cdks, issued...)
 	return issued, nil
+}
+
+type fakeNotifier struct {
+	alerts   []zovocardcontract.Alert
+	failNext int
+}
+
+func (n *fakeNotifier) Notify(alert zovocardcontract.Alert) error {
+	if n.failNext > 0 {
+		n.failNext--
+		return errors.New("send failed")
+	}
+	n.alerts = append(n.alerts, alert)
+	return nil
+}
+
+func (n *fakeNotifier) kinds() []string {
+	kinds := make([]string, 0, len(n.alerts))
+	for _, alert := range n.alerts {
+		kinds = append(kinds, alert.Kind)
+	}
+	return kinds
 }
 
 type fixture struct {
 	db       *gorm.DB
 	service  *zovocardapp.Service
 	provider *fakeProvider
+	notifier *fakeNotifier
 	binding  *zovocarddomain.Binding
 }
 
@@ -88,7 +158,7 @@ func newFixture(t *testing.T, binding zovocardapp.BindingInput) *fixture {
 	if err := db.AutoMigrate(
 		&productdomain.Product{}, &productdomain.ProductSKU{},
 		&cardsecretdomain.Batch{}, &cardsecretdomain.Secret{},
-		&zovocarddomain.Config{}, &zovocarddomain.Binding{}, &zovocarddomain.Job{}, &zovocarddomain.ImportedCDK{},
+		&zovocarddomain.Config{}, &zovocarddomain.Binding{}, &zovocarddomain.Job{}, &zovocarddomain.ImportedCDK{}, &zovocarddomain.ReconcileState{},
 	); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
@@ -109,7 +179,15 @@ func newFixture(t *testing.T, binding zovocardapp.BindingInput) *fixture {
 		t.Fatalf("create sku: %v", err)
 	}
 
-	provider := &fakeProvider{issuedByKey: map[string][]zovocardcontract.CDK{}}
+	provider := &fakeProvider{
+		issuedByKey: map[string][]zovocardcontract.CDK{},
+		spendable:   "1000.00",
+		plans: []zovocardcontract.Plan{
+			{Key: "plus", Enabled: true, ServiceFeeUSDMinor: 15, CheckoutCurrency: "PHP", CheckoutAmountMinor: 98214},
+			{Key: "go", Enabled: true, ServiceFeeUSDMinor: 15, CheckoutCurrency: "PHP", CheckoutAmountMinor: 30000},
+		},
+	}
+	notifier := &fakeNotifier{}
 	service, err := zovocardbootstrap.New(zovocardbootstrap.Dependencies{
 		Configs:           zovocardgormstore.NewConfigStore(db),
 		Bindings:          zovocardgormstore.NewBindingStore(db),
@@ -121,11 +199,13 @@ func newFixture(t *testing.T, binding zovocardapp.BindingInput) *fixture {
 		SKUs:              productgormstore.NewSKUStore(db),
 		Provider:          provider,
 		AppSecretKey:      "test-secret",
+		ReconcileStates:   zovocardgormstore.NewReconcileStateStore(db),
+		Notifier:          notifier,
 	})
 	if err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}
-	if _, err := service.SaveConfig(zovocardapp.SaveConfigInput{APIKey: "sk_test_0123456789"}); err != nil {
+	if _, err := service.SaveConfig(zovocardapp.SaveConfigInput{APIKey: "sk_test_0123456789", CheckoutCurrency: "PHP", CheckoutMinorPerU: 5820}); err != nil {
 		t.Fatalf("save config: %v", err)
 	}
 	binding.ProductID = product.ID
@@ -134,7 +214,7 @@ func newFixture(t *testing.T, binding zovocardapp.BindingInput) *fixture {
 	if err != nil {
 		t.Fatalf("create binding: %v", err)
 	}
-	return &fixture{db: db, service: service, provider: provider, binding: created}
+	return &fixture{db: db, service: service, provider: provider, notifier: notifier, binding: created}
 }
 
 func (f *fixture) availableSecrets(t *testing.T) int64 {
@@ -162,6 +242,16 @@ func TestIssueNewImportsCodesIntoCardSecretStock(t *testing.T) {
 	var batch cardsecretdomain.Batch
 	if err := f.db.First(&batch, *job.CardSecretBatchID).Error; err != nil || batch.Source != constants.CardSecretSourceZovoCard || batch.TotalCount != 3 {
 		t.Fatalf("unexpected batch %+v err=%v", batch, err)
+	}
+	var records []zovocarddomain.ImportedCDK
+	if err := f.db.Find(&records).Error; err != nil || len(records) != 3 {
+		t.Fatalf("imported records = %d err=%v, want 3", len(records), err)
+	}
+	for _, record := range records {
+		var secret cardsecretdomain.Secret
+		if err := f.db.First(&secret, record.CardSecretID).Error; err != nil || secret.Secret != fmt.Sprintf("ZC-%d-FULLCODE", record.ProviderCDKID) {
+			t.Fatalf("record %d must link to its own card secret, got id=%d secret=%q err=%v", record.ProviderCDKID, record.CardSecretID, secret.Secret, err)
+		}
 	}
 }
 
@@ -207,10 +297,10 @@ func TestRejectedIssueFailsWithoutStock(t *testing.T) {
 
 func TestSyncExistingSkipsImportedAndPrefixOnlyCodes(t *testing.T) {
 	f := newFixture(t, zovocardapp.BindingInput{Plan: "plus"})
-	f.provider.unused = []zovocardcontract.CDK{
-		{ID: 1, Code: "ZC-1-FULLCODE", Plan: "plus", FeeMinor: 15},
-		{ID: 2, Code: "", Plan: "plus"},
-		{ID: 3, Code: "ZC-3-FULLCODE", Plan: "plus", FeeMinor: 15},
+	f.provider.cdks = []zovocardcontract.CDK{
+		{ID: 1, Code: "ZC-1-FULLCODE", Plan: "plus", Status: "unused", FeeMinor: 15},
+		{ID: 2, Code: "", Plan: "plus", Status: "unused"},
+		{ID: 3, Code: "ZC-3-FULLCODE", Plan: "plus", Status: "unused", FeeMinor: 15},
 	}
 
 	first, err := f.service.SyncExisting(context.Background(), zovocardapp.SyncInput{BindingID: f.binding.ID, Limit: 10})
@@ -230,6 +320,7 @@ func TestAutoReplenishTopsUpToTargetWithinDailyLimit(t *testing.T) {
 	f := newFixture(t, zovocardapp.BindingInput{
 		Plan: "plus", AutoReplenish: true, LowStockThreshold: 2, TargetStock: 10, MaxPerRun: 50, DailyLimit: 6,
 	})
+	f.reconcile(t)
 
 	f.service.RunAutoReplenish(context.Background())
 	if got := f.availableSecrets(t); got != 6 {

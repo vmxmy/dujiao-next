@@ -33,6 +33,11 @@ type Dependencies struct {
 	Provider     zovocardcontract.Provider
 	AppSecretKey string
 	Now          func() time.Time
+
+	ReconcileStates zovocardcontract.ReconcileStateRepository
+	HeldStock       zovocardcontract.HeldStockReader
+	// Notifier 为 nil 时对账照常运行，只是不发告警。
+	Notifier zovocardcontract.AlertNotifier
 }
 
 // Service 管理卡台接入配置、SKU 绑定、导入任务与自动补货。
@@ -48,6 +53,10 @@ type Service struct {
 	provider     zovocardcontract.Provider
 	encryptKey   []byte
 	now          func() time.Time
+
+	reconcileStates zovocardcontract.ReconcileStateRepository
+	heldStock       zovocardcontract.HeldStockReader
+	notifier        zovocardcontract.AlertNotifier
 }
 
 // NewService 创建卡台导入服务。
@@ -68,6 +77,10 @@ func NewService(deps Dependencies) *Service {
 		provider:     deps.Provider,
 		encryptKey:   crypto.DeriveKey(deps.AppSecretKey),
 		now:          now,
+
+		reconcileStates: deps.ReconcileStates,
+		heldStock:       deps.HeldStock,
+		notifier:        deps.Notifier,
 	}
 }
 
@@ -82,10 +95,12 @@ func (s *Service) GetConfig() (*ConfigView, error) {
 	}
 	updatedAt := config.UpdatedAt
 	return &ConfigView{
-		BaseURL:    config.BaseURL,
-		HasAPIKey:  config.HasAPIKey(),
-		APIKeyHint: config.APIKeyHint,
-		UpdatedAt:  &updatedAt,
+		BaseURL:           config.BaseURL,
+		HasAPIKey:         config.HasAPIKey(),
+		APIKeyHint:        config.APIKeyHint,
+		CheckoutCurrency:  config.CheckoutCurrency,
+		CheckoutMinorPerU: config.CheckoutMinorPerU,
+		UpdatedAt:         &updatedAt,
 	}, nil
 }
 
@@ -97,6 +112,10 @@ func (s *Service) SaveConfig(input SaveConfigInput) (*ConfigView, error) {
 	}
 	apiKey := strings.TrimSpace(input.APIKey)
 	if len(apiKey) > maxAPIKeyLength || strings.ContainsAny(apiKey, " \t\r\n") {
+		return nil, zovocardcontract.ErrConfigInvalid
+	}
+	currency := strings.TrimSpace(input.CheckoutCurrency)
+	if (currency != "" && !isCurrencyCode(currency)) || input.CheckoutMinorPerU < 0 {
 		return nil, zovocardcontract.ErrConfigInvalid
 	}
 	config, err := s.configs.Get()
@@ -111,6 +130,8 @@ func (s *Service) SaveConfig(input SaveConfigInput) (*ConfigView, error) {
 	}
 	updated := *config
 	updated.BaseURL = baseURL
+	updated.CheckoutCurrency = currency
+	updated.CheckoutMinorPerU = input.CheckoutMinorPerU
 	if apiKey != "" {
 		cipher, err := crypto.Encrypt(s.encryptKey, apiKey)
 		if err != nil {
@@ -164,6 +185,10 @@ func (s *Service) credentials() (zovocardcontract.Credentials, error) {
 	if err != nil {
 		return zovocardcontract.Credentials{}, err
 	}
+	return s.credentialsOf(config)
+}
+
+func (s *Service) credentialsOf(config *zovocarddomain.Config) (zovocardcontract.Credentials, error) {
 	if !config.HasAPIKey() {
 		return zovocardcontract.Credentials{}, zovocardcontract.ErrNotConfigured
 	}
@@ -184,6 +209,18 @@ func normalizeBaseURL(raw string) (string, error) {
 		return "", zovocardcontract.ErrConfigInvalid
 	}
 	return strings.TrimSuffix(strings.TrimSuffix(value, "/openapi/v1"), "/openapi"), nil
+}
+
+func isCurrencyCode(value string) bool {
+	if len(value) != 3 {
+		return false
+	}
+	for _, r := range value {
+		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	return true
 }
 
 func apiKeyHint(apiKey string) string {

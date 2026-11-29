@@ -92,6 +92,7 @@ func AutoMigrate() error {
 		&zovocarddomain.Binding{},
 		&zovocarddomain.Job{},
 		&zovocarddomain.ImportedCDK{},
+		&zovocarddomain.ReconcileState{},
 		&mappingdomain.Mapping{},
 		&mappingdomain.SKUMapping{},
 		&procurementdomain.Order{},

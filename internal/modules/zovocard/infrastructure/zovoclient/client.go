@@ -86,6 +86,28 @@ func (c *Client) ListCDKs(ctx context.Context, creds zovocardcontract.Credential
 	if query.Plan != "" {
 		values.Set("plan", query.Plan)
 	}
+	return c.fetchCDKPage(ctx, creds, values)
+}
+
+// FindCDK 与卡台自己的 CDK 站点一样用 q=<id> 查单张码，且不带状态过滤，再只保留 ID 完全相等的那一项。
+func (c *Client) FindCDK(ctx context.Context, creds zovocardcontract.Credentials, providerCDKID int64) (*zovocardcontract.CDK, error) {
+	values := url.Values{}
+	values.Set("page", "1")
+	values.Set("page_size", "5")
+	values.Set("q", strconv.FormatInt(providerCDKID, 10))
+	page, err := c.fetchCDKPage(ctx, creds, values)
+	if err != nil {
+		return nil, err
+	}
+	for i := range page.Items {
+		if page.Items[i].ID == providerCDKID {
+			return &page.Items[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (c *Client) fetchCDKPage(ctx context.Context, creds zovocardcontract.Credentials, values url.Values) (*zovocardcontract.CDKPage, error) {
 	data, err := c.do(ctx, creds, http.MethodGet, "/gpt-direct/cdks?"+values.Encode(), nil, "")
 	if err != nil {
 		return nil, err

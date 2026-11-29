@@ -4,20 +4,25 @@ import (
 	"time"
 
 	zovocardcontract "github.com/dujiao-next/internal/modules/zovocard/contract"
+	zovocarddomain "github.com/dujiao-next/internal/modules/zovocard/domain"
 )
 
-// ConfigView 是返回给后台的配置，不包含 API Key 明文。
+// ConfigView 是返回给后台的配置，不包含 API Key 明文。CheckoutMinorPerU 是 1 U 可换多少 CheckoutCurrency 最小单位。
 type ConfigView struct {
-	BaseURL    string     `json:"base_url"`
-	HasAPIKey  bool       `json:"has_api_key"`
-	APIKeyHint string     `json:"api_key_hint"`
-	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+	BaseURL           string     `json:"base_url"`
+	HasAPIKey         bool       `json:"has_api_key"`
+	APIKeyHint        string     `json:"api_key_hint"`
+	CheckoutCurrency  string     `json:"checkout_currency"`
+	CheckoutMinorPerU int64      `json:"checkout_minor_per_u"`
+	UpdatedAt         *time.Time `json:"updated_at,omitempty"`
 }
 
 // SaveConfigInput 保存配置；APIKey 为空表示保留原值。
 type SaveConfigInput struct {
-	BaseURL string `json:"base_url"`
-	APIKey  string `json:"api_key"`
+	BaseURL           string `json:"base_url"`
+	APIKey            string `json:"api_key"`
+	CheckoutCurrency  string `json:"checkout_currency"`
+	CheckoutMinorPerU int64  `json:"checkout_minor_per_u"`
 }
 
 // ConnectionCheck 是「测试连接」的结果。
@@ -68,4 +73,24 @@ type IssueInput struct {
 	BindingID uint
 	Count     int
 	AdminID   uint
+}
+
+// DeadCodeView 是后台对账页列出的一张失效码。
+type DeadCodeView struct {
+	ProviderCDKID int64      `json:"provider_cdk_id"`
+	Plan          string     `json:"plan"`
+	ProductID     uint       `json:"product_id"`
+	SKUID         uint       `json:"sku_id"`
+	CardSecretID  uint       `json:"card_secret_id"`
+	DeadStatus    string     `json:"dead_status"`
+	DeadAt        *time.Time `json:"dead_at"`
+	Withdrawn     bool       `json:"withdrawn"`
+}
+
+// ReconcileView 是后台对账页读取的全部内容。
+type ReconcileView struct {
+	State         *zovocarddomain.ReconcileState `json:"state"` // nil 表示从未对账
+	RestockPermit zovocarddomain.RestockPermit   `json:"restock_permit"`
+	Stale         bool                           `json:"stale"`
+	DeadCodes     []DeadCodeView                 `json:"dead_codes"`
 }
