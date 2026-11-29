@@ -583,7 +583,16 @@ export interface ZovoCardConfig {
   base_url: string
   has_api_key: boolean
   api_key_hint: string
+  checkout_currency: string
+  checkout_minor_per_u: number
   updated_at?: string
+}
+
+export interface ZovoCardConfigInput {
+  base_url: string
+  api_key: string
+  checkout_currency: string
+  checkout_minor_per_u: number
 }
 
 export interface ZovoCardConnectionCheck {
@@ -644,6 +653,54 @@ export interface ZovoCardJob {
   error_message: string
   finished_at?: string
   created_at: string
+}
+
+export interface ZovoCardReconcilePlan {
+  plan: string
+  unused: number
+  imported_unused: number
+  price: { currency: string; amount_minor: number } | null
+  cost_minor: number
+  known: boolean
+  liability_minor: number
+}
+
+export interface ZovoCardReconcileState {
+  last_run_at: string | null
+  succeeded_at: string | null
+  last_error: string
+  fail_streak: number
+  held_count: number
+  unlinked_count: number
+  missing_count: number
+  unverified_count: number
+  withdrawn_count: number
+  sold_dead_count: number
+  sold_unredeemed_count: number
+  solvency: 'ok' | 'short' | 'unknown'
+  verdict_reason: string
+  spendable_minor: number
+  liability_minor: number
+  plans: ZovoCardReconcilePlan[]
+  updated_at: string
+}
+
+export interface ZovoCardDeadCode {
+  provider_cdk_id: number
+  plan: string
+  product_id: number
+  sku_id: number
+  card_secret_id: number
+  dead_status: string
+  dead_at: string
+  withdrawn: boolean
+}
+
+export interface ZovoCardReconcileView {
+  state: ZovoCardReconcileState | null
+  restock_permit: { allowed: boolean; reason: string }
+  stale: boolean
+  dead_codes: ZovoCardDeadCode[]
 }
 
 // --- SiteConnection ---

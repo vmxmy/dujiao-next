@@ -47,13 +47,15 @@ type Dependencies struct {
 	SKUs              zovocardcontract.SKUReader
 	Provider          zovocardcontract.Provider
 	AppSecretKey      string
+	ReconcileStates   zovocardcontract.ReconcileStateRepository
+	Notifier          zovocardcontract.AlertNotifier
 }
 
 // New 装配卡台导入服务，并把卡密写入与导入记录绑定到同一事务。
 func New(deps Dependencies) (*zovocardapp.Service, error) {
 	if deps.Configs == nil || deps.Bindings == nil || deps.Jobs == nil || deps.ImportedCDKs == nil ||
 		deps.CardSecrets == nil || deps.CardSecretBatches == nil || deps.Products == nil || deps.SKUs == nil ||
-		deps.Provider == nil {
+		deps.Provider == nil || deps.ReconcileStates == nil {
 		return nil, errors.New("zovocard bootstrap: missing dependency")
 	}
 	return zovocardapp.NewService(zovocardapp.Dependencies{
@@ -72,6 +74,10 @@ func New(deps Dependencies) (*zovocardapp.Service, error) {
 		Inventory:    deps.CardSecrets,
 		Provider:     deps.Provider,
 		AppSecretKey: deps.AppSecretKey,
+
+		ReconcileStates: deps.ReconcileStates,
+		HeldStock:       deps.CardSecrets,
+		Notifier:        deps.Notifier,
 	}), nil
 }
 

@@ -13,6 +13,10 @@ type Config struct {
 	APIKeyHint   string    `gorm:"type:varchar(32);not null;default:''" json:"api_key_hint"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+
+	// CheckoutCurrency 与 CheckoutMinorPerU 把套餐的兑换原币价格折成 U；卡台 API 不提供汇率。
+	CheckoutCurrency  string `gorm:"type:varchar(8);not null;default:''" json:"checkout_currency"`
+	CheckoutMinorPerU int64  `gorm:"not null;default:0" json:"checkout_minor_per_u"`
 }
 
 func (Config) TableName() string {
@@ -22,4 +26,12 @@ func (Config) TableName() string {
 // HasAPIKey 表示是否已保存 API Key。
 func (c *Config) HasAPIKey() bool {
 	return c != nil && c.APIKeyCipher != ""
+}
+
+// CheckoutRate 返回运营配置的汇率；未配置时返回零值，CostOf 会判为未知。
+func (c *Config) CheckoutRate() CheckoutRate {
+	if c == nil {
+		return CheckoutRate{}
+	}
+	return CheckoutRate{Currency: c.CheckoutCurrency, MinorPerU: c.CheckoutMinorPerU}
 }

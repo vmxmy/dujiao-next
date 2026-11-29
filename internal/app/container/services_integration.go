@@ -39,6 +39,7 @@ import (
 	broadcastapp "github.com/dujiao-next/internal/modules/telegram/broadcast/application"
 	notifyapp "github.com/dujiao-next/internal/modules/telegram/notify/application"
 	notifybotapi "github.com/dujiao-next/internal/modules/telegram/notify/infrastructure/botapi"
+	zovocardnotification "github.com/dujiao-next/internal/modules/zovocard/infrastructure/notificationadapter"
 	zovoclient "github.com/dujiao-next/internal/modules/zovocard/infrastructure/zovoclient"
 	"github.com/dujiao-next/internal/platform/database/gormdb"
 )
@@ -91,6 +92,8 @@ func (c *Container) initIntegrationServices() {
 		Bindings:          c.ZovoCardBindingRepo,
 		Jobs:              c.ZovoCardJobRepo,
 		ImportedCDKs:      c.ZovoCardImportedRepo,
+		ReconcileStates:   c.ZovoCardReconcileRepo,
+		Notifier:          zovocardnotification.New(c.NotificationService, c.notificationDefaultLocale),
 		CardSecrets:       c.CardSecretRepo,
 		CardSecretBatches: c.CardSecretBatchRepo,
 		Products:          c.ProductRepo,
@@ -161,4 +164,13 @@ func (c *Container) initIntegrationServices() {
 		telegrambroadcast.NewDispatcher(c.QueueClient),
 		telegramNotifyService,
 	)
+}
+
+// notificationDefaultLocale 返回通知中心当前的默认语言；读取失败时用通知中心的内置默认值。
+func (c *Container) notificationDefaultLocale() string {
+	setting, err := c.SettingService.GetNotificationCenterSetting()
+	if err != nil {
+		logger.Warnw("zovocard_notification_locale_failed", "error", err)
+	}
+	return setting.DefaultLocale
 }

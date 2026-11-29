@@ -78,6 +78,7 @@ func (c *Container) initRepositories() error {
 	c.ZovoCardBindingRepo = zovocardgormstore.NewBindingStore(db)
 	c.ZovoCardJobRepo = zovocardgormstore.NewJobStore(db)
 	c.ZovoCardImportedRepo = zovocardgormstore.NewImportedCDKStore(db)
+	c.ZovoCardReconcileRepo = zovocardgormstore.NewReconcileStateStore(db)
 	c.ProductMappingRepo = mappinggormstore.NewMappingStore(db)
 	c.SKUMappingRepo = mappinggormstore.NewSKUMappingStore(db)
 	c.ProcurementOrderRepo = procurementgormstore.New(db)

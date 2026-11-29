@@ -28,6 +28,8 @@ type AdminService interface {
 	IssueNew(ctx context.Context, input zovocardapp.IssueInput) (*zovocarddomain.Job, error)
 	ListJobs(filter zovocardcontract.JobFilter) ([]zovocarddomain.Job, int64, error)
 	RetryJob(ctx context.Context, jobID uint) (*zovocarddomain.Job, error)
+	GetReconcile() (*zovocardapp.ReconcileView, error)
+	ReconcileNow(ctx context.Context) (*zovocardapp.ReconcileView, error)
 }
 
 // AdminHandler 处理后台卡台导入请求。
@@ -211,6 +213,24 @@ func (h *AdminHandler) RetryJob(c *gin.Context) {
 	response.Success(c, job)
 }
 
+func (h *AdminHandler) GetReconcile(c *gin.Context) {
+	view, err := h.service.GetReconcile()
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	response.Success(c, view)
+}
+
+func (h *AdminHandler) RunReconcile(c *gin.Context) {
+	view, err := h.service.ReconcileNow(c.Request.Context())
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	response.Success(c, view)
+}
+
 func parseID(c *gin.Context) (uint, bool) {
 	id, err := ginutil.ParseParamUint(c, "id")
 	if err != nil {
@@ -237,6 +257,7 @@ var errorMappings = []errorMapping{
 	{zovocardcontract.ErrJobNotFound, response.CodeNotFound, "error.zovocard_job_not_found"},
 	{zovocardcontract.ErrJobNotRetryable, response.CodeBadRequest, "error.zovocard_job_not_retryable"},
 	{zovocardcontract.ErrJobInProgress, response.CodeBadRequest, "error.zovocard_job_in_progress"},
+	{zovocardcontract.ErrReconcileInProgress, response.CodeBadRequest, "error.zovocard_reconcile_in_progress"},
 	{zovocardcontract.ErrPersistFailed, response.CodeInternal, "error.zovocard_persist_failed"},
 	{zovocardcontract.ErrProviderUnreachable, response.CodeInternal, "error.zovocard_provider_unreachable"},
 	{zovocardcontract.ErrProviderUncertain, response.CodeInternal, "error.zovocard_provider_uncertain"},

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	cardsecretcontract "github.com/dujiao-next/internal/modules/cardsecret/contract"
+	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 	zovocarddomain "github.com/dujiao-next/internal/modules/zovocard/domain"
 )
@@ -41,12 +42,48 @@ type JobRepository interface {
 	FindOpenByBinding(bindingID uint) (*zovocarddomain.Job, error)
 	LatestAutoByBinding(bindingID uint) (*zovocarddomain.Job, error)
 	SumIssueRequestedSince(bindingID uint, since time.Time) (int, error)
+	// SumIssueRequestedByPlanSince 按套餐统计 since 之后创建、可能已扣费的发码张数（失败任务不计）。
+	SumIssueRequestedByPlanSince(since time.Time) (map[string]int, error)
 }
 
 // ImportedCDKRepository 记录已入库的卡台 CDK。
 type ImportedCDKRepository interface {
 	ExistingProviderIDs(ids []int64) (map[int64]bool, error)
 	CreateBatch(items []zovocarddomain.ImportedCDK) error
+	ListByCardSecretIDs(ids []uint) ([]zovocarddomain.ImportedCDK, error)
+	// MarkDead 记录卡台报告的失效状态；只应在事务句柄上与下架一起调用。
+	MarkDead(marks []DeadMark, at time.Time) error
+	// ListDead 按 dead_at 倒序列出失效码；after 非空时只返回 dead_at 晚于它的记录。
+	ListDead(after *time.Time, limit int) ([]zovocarddomain.ImportedCDK, error)
+}
+
+// DeadMark 是下架事务里对一条导入记录的标记；Withdrawn 为 false 表示卡密已被订单占用。
+type DeadMark struct {
+	ProviderCDKID int64
+	Status        string
+	Withdrawn     bool
+}
+
+// ReconcileStateRepository 持久化唯一一行对账状态；从未对账时 Get 返回 nil, nil。
+type ReconcileStateRepository interface {
+	Get() (*zovocarddomain.ReconcileState, error)
+	Save(state *zovocarddomain.ReconcileState) error
+}
+
+type HeldStockReader interface {
+	ListAvailableBySource(source string, afterID uint, limit int) ([]cardsecretdomain.Secret, error)
+}
+
+// Alert 是发给管理员的一条对账告警；文案由适配器按语言生成。
+type Alert struct {
+	Kind  string // zovocarddomain.Alert*
+	Dead  []zovocarddomain.ImportedCDK
+	State zovocarddomain.ReconcileState
+}
+
+// AlertNotifier 把对账告警投递给管理员；返回错误表示没有送出，调用方稍后重发。
+type AlertNotifier interface {
+	Notify(alert Alert) error
 }
 
 // TransactionRepositories 是导入写入阶段在同一事务内可用的端口。

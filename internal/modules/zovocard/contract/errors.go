@@ -17,4 +17,5 @@ var (
 	ErrProviderUncertain   = errors.New("zovocard request result is uncertain")
 	ErrProviderUnreachable = errors.New("zovocard is unreachable")
 	ErrPersistFailed       = errors.New("zovocard import could not be saved")
+	ErrReconcileInProgress = errors.New("zovocard reconcile is already running")
 )

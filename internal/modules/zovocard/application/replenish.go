@@ -7,6 +7,7 @@ import (
 
 	"github.com/dujiao-next/internal/cache"
 	"github.com/dujiao-next/internal/logger"
+	zovocardcontract "github.com/dujiao-next/internal/modules/zovocard/contract"
 	zovocarddomain "github.com/dujiao-next/internal/modules/zovocard/domain"
 )
 
@@ -34,19 +35,30 @@ func (s *Service) RunAutoReplenish(ctx context.Context) {
 	if !config.HasAPIKey() {
 		return
 	}
+	creds, err := s.credentialsOf(config)
+	if err != nil {
+		logger.Warnw("zovocard_replenish_credentials_failed", "error", err)
+		return
+	}
+	state, err := s.reconcileStates.Get()
+	if err != nil {
+		logger.Warnw("zovocard_replenish_load_reconcile_state_failed", "error", err)
+		return
+	}
 	bindings, err := s.bindings.ListAutoReplenish()
 	if err != nil {
 		logger.Warnw("zovocard_replenish_list_bindings_failed", "error", err)
 		return
 	}
+	gate := &restockGate{state: state, permit: state.Permit(s.now()), rate: config.CheckoutRate(), creds: creds}
 	for i := range bindings {
-		if err := s.replenishBinding(ctx, &bindings[i]); err != nil {
+		if err := s.replenishBinding(ctx, &bindings[i], gate); err != nil {
 			logger.Warnw("zovocard_replenish_failed", "binding_id", bindings[i].ID, "error", err)
 		}
 	}
 }
 
-func (s *Service) replenishBinding(ctx context.Context, binding *zovocarddomain.Binding) error {
+func (s *Service) replenishBinding(ctx context.Context, binding *zovocarddomain.Binding, gate *restockGate) error {
 	open, err := s.jobs.FindOpenByBinding(binding.ID)
 	if err != nil {
 		return err
@@ -73,8 +85,81 @@ func (s *Service) replenishBinding(ctx context.Context, binding *zovocarddomain.
 	if count == 0 {
 		return nil
 	}
+	count, err = s.clampToHeadroom(ctx, gate, binding, count)
+	if err != nil || count == 0 {
+		return err
+	}
 	_, err = s.issue(ctx, binding.ID, count, zovocarddomain.JobTriggerAuto, 0)
 	return err
+}
+
+// restockGate 是一轮自动补货共用的对账结论。它只拦新发码：未完成任务的重试不产生新负债，不受它限制。
+type restockGate struct {
+	state  *zovocarddomain.ReconcileState
+	permit zovocarddomain.RestockPermit
+	rate   zovocarddomain.CheckoutRate
+	creds  zovocardcontract.Credentials
+
+	issueCosts map[string]zovocarddomain.UMinor
+	costsErr   error
+}
+
+// clampToHeadroom 在对账没有放行、成本未知或余量不足时返回 0。
+func (s *Service) clampToHeadroom(ctx context.Context, gate *restockGate, binding *zovocarddomain.Binding, count int) (int, error) {
+	if !gate.permit.Allowed {
+		logger.Infow("zovocard_replenish_paused", "binding_id", binding.ID, "reason", gate.permit.Reason)
+		return 0, nil
+	}
+	costs, err := s.newIssueCosts(ctx, gate)
+	if err != nil {
+		return 0, err
+	}
+	perCode, ok := costs[binding.Plan]
+	if !ok {
+		logger.Infow("zovocard_replenish_cost_unknown", "binding_id", binding.ID, "plan", binding.Plan)
+		return 0, nil
+	}
+	issuedSince, err := s.jobs.SumIssueRequestedByPlanSince(*gate.state.SucceededAt)
+	if err != nil {
+		return 0, err
+	}
+	var pending zovocarddomain.UMinor
+	for plan, requested := range issuedSince {
+		cost, ok := costs[plan]
+		if !ok {
+			logger.Infow("zovocard_replenish_pending_cost_unknown", "binding_id", binding.ID, "plan", plan)
+			return 0, nil
+		}
+		pending += cost * zovocarddomain.UMinor(requested)
+	}
+	allowed := zovocarddomain.IssuableWithin(gate.state.Headroom(pending), perCode)
+	if allowed < count {
+		logger.Infow("zovocard_replenish_clamped", "binding_id", binding.ID, "wanted", count, "allowed", allowed)
+	}
+	return min(count, allowed), nil
+}
+
+// newIssueCosts 读一次套餐目录，给出每个套餐新发一张码的总成本：兑换成本 + 发码服务费。
+// 兑换成本折不出 U 的套餐不在结果里。
+func (s *Service) newIssueCosts(ctx context.Context, gate *restockGate) (map[string]zovocarddomain.UMinor, error) {
+	if gate.issueCosts != nil || gate.costsErr != nil {
+		return gate.issueCosts, gate.costsErr
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, providerQueryTimeout)
+	defer cancel()
+	catalog, err := s.provider.ListPlans(queryCtx, gate.creds)
+	if err != nil {
+		gate.costsErr = wrapQueryError(err)
+		return nil, gate.costsErr
+	}
+	gate.issueCosts = make(map[string]zovocarddomain.UMinor, len(catalog.Plans))
+	for _, plan := range catalog.Plans {
+		redemption, ok := gate.rate.CostOf(zovocarddomain.CheckoutPrice{Currency: plan.CheckoutCurrency, AmountMinor: plan.CheckoutAmountMinor})
+		if ok {
+			gate.issueCosts[plan.Key] = redemption + zovocarddomain.UMinor(plan.ServiceFeeUSDMinor)
+		}
+	}
+	return gate.issueCosts, nil
 }
 
 // resolveOpenJob 推进未完成任务：结果不明的发码用原键重试；长时间 pending 的任务先转成结果不明或失败。

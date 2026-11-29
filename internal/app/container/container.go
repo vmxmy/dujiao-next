@@ -128,6 +128,7 @@ type Container struct {
 	ZovoCardBindingRepo    *zovocardgormstore.BindingStore
 	ZovoCardJobRepo        *zovocardgormstore.JobStore
 	ZovoCardImportedRepo   *zovocardgormstore.ImportedCDKStore
+	ZovoCardReconcileRepo  *zovocardgormstore.ReconcileStateStore
 	ProductMappingRepo     *mappinggormstore.MappingStore
 	SKUMappingRepo         *mappinggormstore.SKUMappingStore
 	ProcurementOrderRepo   *procurementgormstore.Store

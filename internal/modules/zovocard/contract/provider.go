@@ -78,6 +78,8 @@ type Provider interface {
 	GetBalance(ctx context.Context, creds Credentials) (*Balance, error)
 	ListCDKs(ctx context.Context, creds Credentials, query ListCDKsQuery) (*CDKPage, error)
 	IssueCDKs(ctx context.Context, creds Credentials, request IssueRequest, idempotencyKey string) ([]CDK, error)
+	// FindCDK 按卡台 CDK ID 查询单张码的当前状态（任意状态）；当前 Key 看不到时返回 nil, nil。
+	FindCDK(ctx context.Context, creds Credentials, providerCDKID int64) (*CDK, error)
 }
 
 // ProviderError 是卡台调用失败；Uncertain 表示请求可能已被卡台处理（超时、5xx、响应不可解析）。

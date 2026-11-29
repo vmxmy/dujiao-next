@@ -11,6 +11,7 @@ import type {
   ZovoCardConnectionCheck,
   ZovoCardJob,
   ZovoCardPlanCatalog,
+  ZovoCardReconcileView,
 } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,17 +25,28 @@ import { getLocalizedText } from '@/utils/format'
 import { formatCurrentLocaleSkuSpec } from '@/utils/sku'
 import { confirmAction } from '@/utils/confirm'
 import { notifySuccess } from '@/utils/notify'
+import {
+  isValidCurrency,
+  minorToRateInput,
+  minorToUnit,
+  permitReasonText,
+  rateInputToMinor,
+} from '@/utils/zovocardReconcile'
 
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const DEFAULT_REGION = '__default__'
+const DEFAULT_CHECKOUT_CURRENCY = 'PHP'
 const pageSizeOptions = [10, 20, 50]
 
 const config = ref<ZovoCardConfig | null>(null)
-const configForm = reactive({ base_url: '', api_key: '' })
+const configForm = reactive({ base_url: '', api_key: '', checkout_currency: DEFAULT_CHECKOUT_CURRENCY, rate: '' })
 const savingConfig = ref(false)
 const testingConfig = ref(false)
 const connectionCheck = ref<ZovoCardConnectionCheck | null>(null)
 const catalog = ref<ZovoCardPlanCatalog | null>(null)
+const reconcile = ref<ZovoCardReconcileView | null>(null)
+const reconcileLoading = ref(true)
+const reconcileRunning = ref(false)
 
 const products = ref<AdminProduct[]>([])
 const bindings = ref<ZovoCardBinding[]>([])
@@ -75,7 +87,7 @@ const productById = computed(() => new Map(products.value.map((item) => [Number(
 
 const planLabel = (key: string) => plans.value.find((plan) => plan.key === key)?.label || key
 const formatUSD = (minor: number) => `$${(Number(minor || 0) / 100).toFixed(2)}`
-const formatTime = (raw?: string) => (raw ? new Date(raw).toLocaleString() : '-')
+const formatTime = (raw?: string | null) => (raw ? new Date(raw).toLocaleString() : '-')
 
 const skuLabel = (sku: AdminProductSKU | undefined, skuId: number) => {
   if (!sku) return `#${skuId}`
@@ -90,6 +102,34 @@ const targetLabel = (productId: number, skuId: number) => {
   return `#${productId} ${name} / ${skuLabel(sku, skuId)}`
 }
 
+const reconcileState = computed(() => reconcile.value?.state ?? null)
+const permitText = computed(() => {
+  const permit = reconcile.value?.restock_permit
+  return permit ? permitReasonText(permit.allowed, permit.reason) : null
+})
+const isShort = computed(() => (reconcileState.value?.spendable_minor ?? 0) < (reconcileState.value?.liability_minor ?? 0))
+const reconcileCounts = computed(() => {
+  const state = reconcileState.value
+  if (!state) return []
+  return [
+    { key: 'held', value: state.held_count },
+    { key: 'withdrawn', value: state.withdrawn_count },
+    { key: 'soldDead', value: state.sold_dead_count, warn: state.sold_dead_count > 0 },
+    { key: 'soldUnredeemed', value: state.sold_unredeemed_count },
+    { key: 'missing', value: state.missing_count, warn: state.missing_count > 0 },
+    { key: 'unverified', value: state.unverified_count, warn: state.unverified_count > 0 },
+    { key: 'unlinked', value: state.unlinked_count },
+  ]
+})
+const formatPrice = (price: { currency: string; amount_minor: number } | null) =>
+  price ? `${price.currency} ${minorToUnit(price.amount_minor)}` : '-'
+const formatU = (minor: number) => `${minorToUnit(minor)} U`
+const deadStatusLabel = (status: string) => (te(`admin.zovocard.reconcile.dead.statuses.${status}`) ? t(`admin.zovocard.reconcile.dead.statuses.${status}`) : status)
+
+const rateMinor = computed(() => rateInputToMinor(configForm.rate))
+const configValid = computed(() => isValidCurrency(configForm.checkout_currency.trim().toUpperCase()) && rateMinor.value !== null)
+const rateCurrency = computed(() => configForm.checkout_currency.trim().toUpperCase() || DEFAULT_CHECKOUT_CURRENCY)
+
 const estimatedFee = computed(() => {
   const plan = plans.value.find((item) => item.key === actionBinding.value?.plan)
   return plan ? formatUSD(plan.service_fee_usd_minor * Math.max(0, actionAmount.value)) : '-'
@@ -100,6 +140,8 @@ const loadConfig = async () => {
   config.value = response.data.data as ZovoCardConfig
   configForm.base_url = config.value.base_url
   configForm.api_key = ''
+  configForm.checkout_currency = config.value.checkout_currency || DEFAULT_CHECKOUT_CURRENCY
+  configForm.rate = minorToRateInput(config.value.checkout_minor_per_u)
   if (config.value.has_api_key) {
     await loadPlans()
   }
@@ -149,14 +191,40 @@ const loadJobs = async (page = jobPage.page) => {
   }
 }
 
+const loadReconcile = async () => {
+  reconcileLoading.value = true
+  try {
+    const response = await adminAPI.getZovoCardReconcile()
+    reconcile.value = response.data.data as ZovoCardReconcileView
+  } finally {
+    reconcileLoading.value = false
+  }
+}
+
+const handleRunReconcile = async () => {
+  reconcileRunning.value = true
+  try {
+    const response = await adminAPI.runZovoCardReconcile()
+    reconcile.value = response.data.data as ZovoCardReconcileView
+    notifySuccess(t('admin.zovocard.reconcile.done'))
+  } finally {
+    reconcileRunning.value = false
+  }
+}
+
 const refreshLists = () => Promise.all([loadBindings(), loadJobs()])
 
 const handleSaveConfig = async () => {
   savingConfig.value = true
   try {
-    await adminAPI.saveZovoCardConfig({ base_url: configForm.base_url, api_key: configForm.api_key })
+    await adminAPI.saveZovoCardConfig({
+      base_url: configForm.base_url,
+      api_key: configForm.api_key,
+      checkout_currency: configForm.checkout_currency.trim().toUpperCase(),
+      checkout_minor_per_u: rateMinor.value ?? 0,
+    })
     notifySuccess()
-    await loadConfig()
+    await Promise.all([loadConfig(), loadReconcile()])
   } finally {
     savingConfig.value = false
   }
@@ -300,7 +368,7 @@ const statusClass = (status: string) => {
 }
 
 onMounted(async () => {
-  await Promise.all([loadConfig(), loadProducts(), refreshLists()])
+  await Promise.all([loadConfig(), loadProducts(), refreshLists(), loadReconcile()])
 })
 </script>
 
@@ -328,9 +396,20 @@ onMounted(async () => {
           />
         </div>
       </div>
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div>
+          <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('admin.zovocard.config.checkoutCurrency') }}</label>
+          <Input v-model="configForm.checkout_currency" maxlength="3" class="uppercase" :placeholder="DEFAULT_CHECKOUT_CURRENCY" />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('admin.zovocard.config.rateLabel', { currency: rateCurrency }) }}</label>
+          <Input v-model="configForm.rate" inputmode="decimal" :placeholder="t('admin.zovocard.config.ratePlaceholder')" />
+        </div>
+      </div>
+      <p class="text-xs text-muted-foreground">{{ t('admin.zovocard.config.rateHint', { currency: rateCurrency }) }}</p>
       <p class="text-xs text-muted-foreground">{{ t('admin.zovocard.config.whitelistHint') }}</p>
       <div class="flex flex-wrap items-center gap-2">
-        <Button :disabled="savingConfig" @click="handleSaveConfig">{{ t('admin.common.save') }}</Button>
+        <Button :disabled="savingConfig || !configValid" @click="handleSaveConfig">{{ t('admin.common.save') }}</Button>
         <Button variant="outline" :disabled="testingConfig || !config?.has_api_key" @click="handleTestConfig">
           {{ testingConfig ? t('admin.zovocard.config.testing') : t('admin.zovocard.config.test') }}
         </Button>
@@ -340,6 +419,131 @@ onMounted(async () => {
             balance: connectionCheck.balance?.spendable_balance || connectionCheck.balance?.balance || '-',
           }) }}
         </span>
+      </div>
+    </section>
+
+    <section class="space-y-4 rounded-lg border border-border bg-card p-4 sm:p-6">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 class="text-lg font-medium">{{ t('admin.zovocard.reconcile.title') }}</h2>
+          <p class="text-xs text-muted-foreground">{{ t('admin.zovocard.reconcile.hint') }}</p>
+        </div>
+        <Button class="w-full sm:w-auto" variant="outline" :disabled="reconcileRunning || !config?.has_api_key" @click="handleRunReconcile">
+          {{ reconcileRunning ? t('admin.zovocard.reconcile.running') : t('admin.zovocard.reconcile.run') }}
+        </Button>
+      </div>
+
+      <TableSkeleton v-if="reconcileLoading" :columns="4" :rows="3" />
+      <p v-else-if="!reconcileState" class="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        {{ t('admin.zovocard.reconcile.empty') }}
+      </p>
+      <template v-else>
+        <div v-if="permitText" class="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm" :class="statusClass(reconcile?.restock_permit.allowed ? 'succeeded' : 'uncertain')">
+          <span class="font-medium">{{ t('admin.zovocard.reconcile.permit.title') }}: {{ reconcile?.restock_permit.allowed ? t('admin.zovocard.reconcile.permit.allowed') : t('admin.zovocard.reconcile.permit.paused') }}</span>
+          <span>{{ t(`admin.zovocard.reconcile.reasons.${permitText.key}`, permitText.params) }}</span>
+        </div>
+
+        <div class="grid grid-cols-1 gap-x-6 gap-y-1 text-sm text-muted-foreground sm:grid-cols-2">
+          <div>{{ t('admin.zovocard.reconcile.lastRun') }}: {{ formatTime(reconcileState.last_run_at) }}</div>
+          <div>
+            {{ t('admin.zovocard.reconcile.lastSuccess') }}: {{ reconcileState.succeeded_at ? formatTime(reconcileState.succeeded_at) : t('admin.zovocard.reconcile.neverRun') }}
+            <span v-if="reconcile?.stale" class="ml-1 inline-flex rounded-full border px-2 py-0.5 text-xs" :class="statusClass('uncertain')">{{ t('admin.zovocard.reconcile.stale') }}</span>
+          </div>
+        </div>
+        <div v-if="reconcileState.last_error || reconcileState.fail_streak > 0" class="rounded-md border px-3 py-2 text-sm" :class="statusClass('failed')">
+          <span v-if="reconcileState.fail_streak > 0" class="font-medium">{{ t('admin.zovocard.reconcile.failStreak', { count: reconcileState.fail_streak }) }}</span>
+          <span v-if="reconcileState.last_error" class="ml-2 break-words">{{ t('admin.zovocard.reconcile.lastError') }}: {{ reconcileState.last_error }}</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+          <div v-for="item in reconcileCounts" :key="item.key" class="rounded-md border px-3 py-2" :class="item.warn ? statusClass('failed') : 'border-border'">
+            <div class="text-xs text-muted-foreground">{{ t(`admin.zovocard.reconcile.counts.${item.key}`) }}</div>
+            <div class="text-lg font-semibold">{{ item.value }}</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="rounded-md border border-border px-3 py-2">
+            <div class="text-xs text-muted-foreground">{{ t('admin.zovocard.reconcile.spendable') }}</div>
+            <div class="text-lg font-semibold">{{ formatU(reconcileState.spendable_minor) }}</div>
+          </div>
+          <div class="rounded-md border px-3 py-2" :class="isShort ? statusClass('failed') : 'border-border'">
+            <div class="text-xs text-muted-foreground">{{ t('admin.zovocard.reconcile.liability') }}</div>
+            <div class="text-lg font-semibold">{{ formatU(reconcileState.liability_minor) }}</div>
+            <div v-if="isShort" class="text-xs">{{ t('admin.zovocard.reconcile.short') }}</div>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="mb-2 text-sm font-medium">{{ t('admin.zovocard.reconcile.plans.title') }}</h3>
+          <div class="overflow-x-auto">
+            <Table class="min-w-[720px]">
+              <TableHeader class="bg-muted/40 text-xs uppercase text-muted-foreground">
+                <TableRow>
+                  <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.plans.plan') }}</TableHead>
+                  <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.plans.unused') }}</TableHead>
+                  <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.plans.importedUnused') }}</TableHead>
+                  <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.plans.price') }}</TableHead>
+                  <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.plans.cost') }}</TableHead>
+                  <TableHead class="px-4 py-3 text-right">{{ t('admin.zovocard.reconcile.plans.liability') }}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <TableRow v-if="reconcileState.plans.length === 0">
+                  <TableCell :colspan="6" class="px-4 py-8 text-center text-muted-foreground">{{ t('admin.zovocard.reconcile.plans.empty') }}</TableCell>
+                </TableRow>
+                <TableRow v-for="plan in reconcileState.plans" :key="plan.plan">
+                  <TableCell class="px-4 py-3 text-sm">{{ planLabel(plan.plan) }}</TableCell>
+                  <TableCell class="px-4 py-3 text-sm">{{ plan.unused }}</TableCell>
+                  <TableCell class="px-4 py-3 text-sm">{{ plan.imported_unused }}</TableCell>
+                  <TableCell class="px-4 py-3 text-sm">{{ formatPrice(plan.price) }}</TableCell>
+                  <TableCell class="px-4 py-3 text-sm">
+                    <span v-if="plan.known">{{ formatU(plan.cost_minor) }}</span>
+                    <span v-else class="text-amber-700">{{ t('admin.zovocard.reconcile.plans.costUnknown') }}</span>
+                  </TableCell>
+                  <TableCell class="px-4 py-3 text-right text-sm font-medium">{{ formatU(plan.liability_minor) }}</TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      </template>
+
+      <div v-if="!reconcileLoading">
+        <h3 class="text-sm font-medium">{{ t('admin.zovocard.reconcile.dead.title') }}</h3>
+        <p class="mb-2 text-xs text-muted-foreground">{{ t('admin.zovocard.reconcile.dead.hint') }}</p>
+        <div class="overflow-x-auto">
+          <Table class="min-w-[960px]">
+            <TableHeader class="bg-muted/40 text-xs uppercase text-muted-foreground">
+              <TableRow>
+                <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.dead.cdkId') }}</TableHead>
+                <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.dead.plan') }}</TableHead>
+                <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.dead.target') }}</TableHead>
+                <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.dead.status') }}</TableHead>
+                <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.dead.time') }}</TableHead>
+                <TableHead class="px-4 py-3">{{ t('admin.zovocard.reconcile.dead.withdrawn') }}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow v-if="!reconcile?.dead_codes?.length">
+                <TableCell :colspan="6" class="px-4 py-8 text-center text-muted-foreground">{{ t('admin.zovocard.reconcile.dead.empty') }}</TableCell>
+              </TableRow>
+              <TableRow v-for="code in reconcile?.dead_codes ?? []" :key="code.provider_cdk_id">
+                <TableCell class="px-4 py-3 text-xs">#{{ code.provider_cdk_id }}</TableCell>
+                <TableCell class="px-4 py-3 text-xs">{{ planLabel(code.plan) }}</TableCell>
+                <TableCell class="px-4 py-3 text-xs">{{ code.product_id ? targetLabel(code.product_id, code.sku_id) : '-' }}</TableCell>
+                <TableCell class="px-4 py-3 text-xs">{{ deadStatusLabel(code.dead_status) }}</TableCell>
+                <TableCell class="px-4 py-3 text-xs text-muted-foreground">{{ formatTime(code.dead_at) }}</TableCell>
+                <TableCell class="px-4 py-3 text-xs">
+                  <span v-if="code.withdrawn">{{ t('admin.zovocard.reconcile.dead.yes') }}</span>
+                  <span v-else class="inline-flex rounded-full border px-2 py-0.5 font-medium" :class="statusClass('failed')">
+                    {{ t('admin.zovocard.reconcile.dead.no') }} · {{ t('admin.zovocard.reconcile.dead.manual') }}
+                  </span>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
       </div>
     </section>
 

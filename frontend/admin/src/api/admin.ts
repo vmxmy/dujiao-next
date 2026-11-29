@@ -2,6 +2,7 @@ import { api } from './client'
 import type {
   AdminCategory,
   ZovoCardBindingInput,
+  ZovoCardConfigInput,
   AdminProduct,
   AdminFulfillment,
   AdminCardSecret,
@@ -639,8 +640,10 @@ export const adminAPI = {
   reapplyConnectionMarkup: (id: number) => api.post(`/admin/site-connections/${id}/reapply-markup`),
   // ZovoCard CDK import
   getZovoCardConfig: () => api.get('/admin/zovocard/config'),
-  saveZovoCardConfig: (data: { base_url: string; api_key: string }) => api.put('/admin/zovocard/config', data),
+  saveZovoCardConfig: (data: ZovoCardConfigInput) => api.put('/admin/zovocard/config', data),
   testZovoCardConfig: () => api.post('/admin/zovocard/config/test'),
+  getZovoCardReconcile: () => api.get('/admin/zovocard/reconcile'),
+  runZovoCardReconcile: () => api.post('/admin/zovocard/reconcile/run'),
   getZovoCardPlans: () => api.get('/admin/zovocard/plans'),
   getZovoCardBindings: (params?: Record<string, unknown>) => api.get('/admin/zovocard/bindings', { params }),
   createZovoCardBinding: (data: ZovoCardBindingInput) => api.post('/admin/zovocard/bindings', data),

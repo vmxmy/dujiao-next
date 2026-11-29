@@ -23,6 +23,11 @@ type Repository interface {
 	Update(secret *cardsecretdomain.Secret) error
 	BatchUpdateStatus(ids []uint, status string, updatedAt time.Time) (int64, error)
 	BatchDeleteByIDs(ids []uint) (int64, error)
+	// ListAvailableBySource 列出来自指定批次来源、仍在售（available 且未软删）的卡密，按 id 升序做 keyset 分页。
+	ListAvailableBySource(source string, afterID uint, limit int) ([]cardsecretdomain.Secret, error)
+	// WithdrawAvailable 只对仍是 available 的卡密做条件软删并返回实际下架的 id；reserved、used 与已删除的行不会被改动，
+	// 与订单路径的 Reserve 同为条件更新，二者互斥。
+	WithdrawAvailable(ids []uint, at time.Time) ([]uint, error)
 	CountByProduct(productID, skuID uint) (int64, int64, int64, error)
 	CountAvailable(productID, skuID uint) (int64, error)
 	CountAvailableByProductIDs(productIDs []uint) (map[uint]int64, error)

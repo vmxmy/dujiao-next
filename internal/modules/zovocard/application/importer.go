@@ -236,7 +236,6 @@ func writeInventory(tx zovocardcontract.TransactionRepositories, job *zovocarddo
 		return 0, fmt.Errorf("create card secret batch: %w", err)
 	}
 	secrets := make([]cardsecretdomain.Secret, 0, len(codes))
-	records := make([]zovocarddomain.ImportedCDK, 0, len(codes))
 	for _, cdk := range codes {
 		secrets = append(secrets, cardsecretdomain.Secret{
 			ProductID: job.ProductID,
@@ -247,6 +246,16 @@ func writeInventory(tx zovocardcontract.TransactionRepositories, job *zovocarddo
 			CreatedAt: now,
 			UpdatedAt: now,
 		})
+	}
+	if err := tx.CardSecrets.CreateBatch(secrets); err != nil {
+		return 0, fmt.Errorf("create card secrets: %w", err)
+	}
+	records := make([]zovocarddomain.ImportedCDK, 0, len(codes))
+	for i, cdk := range codes {
+		// 对账靠 CardSecretID 把卡台码和库存逐张对上；GORM 插入后回填的 ID 为 0 时不能留下无法对账的记录。
+		if secrets[i].ID == 0 {
+			return 0, errors.New("card secret id missing after insert")
+		}
 		plan := cdk.Plan
 		if plan == "" {
 			plan = job.Plan
@@ -258,13 +267,11 @@ func writeInventory(tx zovocardcontract.TransactionRepositories, job *zovocarddo
 			ProductID:         job.ProductID,
 			SKUID:             job.SKUID,
 			CardSecretBatchID: batch.ID,
+			CardSecretID:      secrets[i].ID,
 			Plan:              plan,
 			FeeMinor:          cdk.FeeMinor,
 			CreatedAt:         now,
 		})
-	}
-	if err := tx.CardSecrets.CreateBatch(secrets); err != nil {
-		return 0, fmt.Errorf("create card secrets: %w", err)
 	}
 	if err := tx.ImportedCDKs.CreateBatch(records); err != nil {
 		return 0, fmt.Errorf("record imported cdks: %w", err)

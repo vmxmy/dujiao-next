@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -66,5 +67,30 @@ func TestListCDKsKeepsOnlyFullCodes(t *testing.T) {
 	}
 	if page.Total != 2 || page.Items[0].Code != "" || page.Items[1].Code != "ZC-ABCD-EFGH-IJKL" || page.Items[1].PaymentCountry != "PH" {
 		t.Fatalf("unexpected page: %+v", page)
+	}
+}
+
+func TestFindCDKLooksUpByIDWithoutStatusFilter(t *testing.T) {
+	var gotQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		_, _ = w.Write([]byte(`{"code":0,"data":{"total":2,"list":[
+			{"id":420,"plan":"plus","status":"unused"},
+			{"id":42,"plan":"plus","status":"consumed"}]}}`))
+	}))
+	defer server.Close()
+	creds := zovocardcontract.Credentials{BaseURL: server.URL, APIKey: "sk_test"}
+
+	found, err := New(nil).FindCDK(context.Background(), creds, 42)
+	if err != nil || found == nil || found.ID != 42 || found.Status != "consumed" {
+		t.Fatalf("find 42: cdk=%+v err=%v", found, err)
+	}
+	if gotQuery.Get("q") != "42" || gotQuery.Has("status") {
+		t.Fatalf("query = %v, want q=42 and no status filter", gotQuery)
+	}
+
+	missing, err := New(nil).FindCDK(context.Background(), creds, 7)
+	if err != nil || missing != nil {
+		t.Fatalf("find 7: cdk=%+v err=%v, want nil, nil", missing, err)
 	}
 }

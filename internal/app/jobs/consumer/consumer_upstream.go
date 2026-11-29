@@ -92,6 +92,15 @@ func (c *Consumer) handleZovoCardReplenish(ctx context.Context, _ *asynq.Task) e
 	return nil
 }
 
+func (c *Consumer) handleZovoCardReconcile(ctx context.Context, _ *asynq.Task) error {
+	if c == nil || c.ZovoCardService == nil {
+		logger.Debugw("worker_zovocard_reconcile_skip_nil")
+		return nil
+	}
+	c.ZovoCardService.RunReconcile(ctx)
+	return nil
+}
+
 // handleDownstreamCallback 处理下游回调发送任务。
 func (c *Consumer) handleDownstreamCallback(ctx context.Context, task *asynq.Task) error {
 	if c == nil || task == nil || c.DownstreamCallbackService == nil {

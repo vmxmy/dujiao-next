@@ -268,6 +268,38 @@ func (r *Store) BatchDeleteByIDs(ids []uint) (int64, error) {
 	return result.RowsAffected, result.Error
 }
 
+func (r *Store) ListAvailableBySource(source string, afterID uint, limit int) ([]cardsecretdomain.Secret, error) {
+	var items []cardsecretdomain.Secret
+	err := r.db.Model(&cardsecretdomain.Secret{}).
+		Joins("JOIN card_secret_batches ON card_secret_batches.id = card_secrets.batch_id AND card_secret_batches.deleted_at IS NULL").
+		Where("card_secret_batches.source = ? AND card_secrets.status = ? AND card_secrets.deleted_at IS NULL AND card_secrets.id > ?",
+			source, cardsecretdomain.StatusAvailable, afterID).
+		Order("card_secrets.id ASC").Limit(limit).Find(&items).Error
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (r *Store) WithdrawAvailable(ids []uint, at time.Time) ([]uint, error) {
+	if at.IsZero() {
+		at = time.Now()
+	}
+	withdrawn := make([]uint, 0, len(ids))
+	for _, id := range ids {
+		result := r.db.Model(&cardsecretdomain.Secret{}).
+			Where("id = ? AND status = ? AND deleted_at IS NULL", id, cardsecretdomain.StatusAvailable).
+			Updates(map[string]interface{}{"deleted_at": at, "updated_at": at})
+		if result.Error != nil {
+			return nil, result.Error
+		}
+		if result.RowsAffected > 0 {
+			withdrawn = append(withdrawn, id)
+		}
+	}
+	return withdrawn, nil
+}
+
 // DeleteByProduct 删除指定商品下的所有卡密
 func (r *Store) DeleteByProduct(productID uint) error {
 	if productID == 0 {
