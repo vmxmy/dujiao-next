@@ -149,6 +149,7 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/zovocard/bindings/:id", Action: "*"},
 				{Object: "/admin/zovocard/bindings/:id/sync", Action: "POST"},
 				{Object: "/admin/zovocard/bindings/:id/issue", Action: "POST"},
+				{Object: "/admin/zovocard/bindings/:id/disable", Action: "POST"},
 				{Object: "/admin/zovocard/jobs", Action: "GET"},
 				{Object: "/admin/zovocard/jobs/:id/retry", Action: "POST"},
 				{Object: "/admin/zovocard/reconcile", Action: "GET"},
