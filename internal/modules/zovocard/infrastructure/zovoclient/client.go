@@ -154,6 +154,25 @@ func (c *Client) IssueCDKs(ctx context.Context, creds zovocardcontract.Credentia
 	return issued, nil
 }
 
+// DisableCDKs 只信 data.disabled：卡台逐项处理，200 不代表全部成功，failed 的字段没有文档，不解析。
+func (c *Client) DisableCDKs(ctx context.Context, creds zovocardcontract.Credentials, ids []int64) ([]int64, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	data, err := c.do(ctx, creds, http.MethodPost, "/gpt-direct/cdks/batch-disable", map[string]any{"ids": ids}, "")
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Disabled []int64 `json:"disabled"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		// 2xx 但读不出停用结果：卡台可能已停用，必须按结果不明处理。
+		return nil, invalidResponse(http.StatusOK, err)
+	}
+	return raw.Disabled, nil
+}
+
 func (c *Client) do(ctx context.Context, creds zovocardcontract.Credentials, method, path string, body any, idempotencyKey string) (json.RawMessage, error) {
 	if strings.TrimSpace(creds.APIKey) == "" {
 		return nil, &zovocardcontract.ProviderError{HTTPStatus: http.StatusUnauthorized, Message: "api key is empty"}

@@ -80,6 +80,8 @@ type Provider interface {
 	IssueCDKs(ctx context.Context, creds Credentials, request IssueRequest, idempotencyKey string) ([]CDK, error)
 	// FindCDK 按卡台 CDK ID 查询单张码的当前状态（任意状态）；当前 Key 看不到时返回 nil, nil。
 	FindCDK(ctx context.Context, creds Credentials, providerCDKID int64) (*CDK, error)
+	// DisableCDKs 停用本账户的 unused 码，返回卡台确认已停用的 CDK ID。没出现在返回值里的 ID 视为没有停用。ids 为空时不发请求。
+	DisableCDKs(ctx context.Context, creds Credentials, ids []int64) ([]int64, error)
 }
 
 // ProviderError 是卡台调用失败；Uncertain 表示请求可能已被卡台处理（超时、5xx、响应不可解析）。
