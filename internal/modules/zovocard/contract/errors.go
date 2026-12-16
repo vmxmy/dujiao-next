@@ -18,4 +18,5 @@ var (
 	ErrProviderUnreachable = errors.New("zovocard is unreachable")
 	ErrPersistFailed       = errors.New("zovocard import could not be saved")
 	ErrReconcileInProgress = errors.New("zovocard reconcile is already running")
+	ErrCDKNotVisible       = errors.New("zovocard cannot see the selected cdk")
 )

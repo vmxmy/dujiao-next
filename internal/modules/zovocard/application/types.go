@@ -92,3 +92,27 @@ type ReconcileView struct {
 	Stale         bool                           `json:"stale"`
 	DeadCodes     []DeadCodeView                 `json:"dead_codes"`
 }
+
+// DisableInput 把绑定 SKU 最近入库的在售卡台码下架并到卡台停用；Count 为本次最多处理张数。
+type DisableInput struct {
+	BindingID uint
+	Count     int
+	AdminID   uint
+}
+
+const (
+	DisableOutcomeNone      = "none"      // 没有下架任何码，没有调用停用接口
+	DisableOutcomeAnswered  = "answered"  // 卡台已答复；Disabled 是它确认停用的张数
+	DisableOutcomeRejected  = "rejected"  // 卡台拒绝了整个请求；已下架的码在卡台仍未停用
+	DisableOutcomeUncertain = "uncertain" // 卡台没有给出可用的答复；已下架的码在卡台状态不明
+)
+
+// DisableResult 是「下架并停用」的结果。Withdrawn 可以比 Requested 少。
+type DisableResult struct {
+	Requested       int     `json:"requested"`
+	Withdrawn       int     `json:"withdrawn"`
+	Disabled        int     `json:"disabled"`
+	NotDisabledIDs  []int64 `json:"not_disabled_ids"` // 已下架但卡台没有确认停用的卡台 CDK ID，升序；没有时是空数组不是 null
+	Outcome         string  `json:"outcome"`
+	ProviderMessage string  `json:"provider_message"` // 仅 rejected：卡台给的原因
+}

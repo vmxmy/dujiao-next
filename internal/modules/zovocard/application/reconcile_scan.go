@@ -70,8 +70,8 @@ func (s *Service) listUnusedPage(ctx context.Context, creds zovocardcontract.Cre
 	})
 }
 
-// loadHeld 取独角仍在售的卡台来源卡密并关联导入记录；找不到导入记录的旧数据只计数。
-func (s *Service) loadHeld() (held []zovocarddomain.HeldCode, unlinked int, err error) {
+// loadHeld 取独角仍在售、且 keep 接受的卡台来源卡密并关联导入记录，按卡密 ID 升序；找不到导入记录的旧数据只计数。
+func (s *Service) loadHeld(keep func(cardsecretdomain.Secret) bool) (held []zovocarddomain.HeldCode, unlinked int, err error) {
 	var afterID uint
 	for {
 		secrets, err := s.heldStock.ListAvailableBySource(constants.CardSecretSourceZovoCard, afterID, heldPageSize)
@@ -81,9 +81,13 @@ func (s *Service) loadHeld() (held []zovocarddomain.HeldCode, unlinked int, err 
 		if len(secrets) == 0 {
 			break
 		}
+		kept := make([]cardsecretdomain.Secret, 0, len(secrets))
 		ids := make([]uint, 0, len(secrets))
 		for _, secret := range secrets {
-			ids = append(ids, secret.ID)
+			if keep(secret) {
+				kept = append(kept, secret)
+				ids = append(ids, secret.ID)
+			}
 		}
 		imported, err := s.importedCDKs.ListByCardSecretIDs(ids)
 		if err != nil {
@@ -93,7 +97,7 @@ func (s *Service) loadHeld() (held []zovocarddomain.HeldCode, unlinked int, err 
 		for _, record := range imported {
 			providerIDs[record.CardSecretID] = record.ProviderCDKID
 		}
-		for _, secret := range secrets {
+		for _, secret := range kept {
 			providerID, ok := providerIDs[secret.ID]
 			if !ok {
 				unlinked++

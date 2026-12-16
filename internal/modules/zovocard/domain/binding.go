@@ -9,6 +9,9 @@ import (
 // MaxIssuePerRequest 是卡台单次发码上限。
 const MaxIssuePerRequest = 200
 
+// MaxDisablePerRequest 是卡台单次批量停用上限。
+const MaxDisablePerRequest = 100
+
 // MaxTargetStock 限制自动补货的目标库存，防止误填导致一次性大量发码。
 const MaxTargetStock = 2000
 
