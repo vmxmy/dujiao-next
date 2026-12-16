@@ -24,7 +24,8 @@ import ListPagination from '@/components/ListPagination.vue'
 import { getLocalizedText } from '@/utils/format'
 import { formatCurrentLocaleSkuSpec } from '@/utils/sku'
 import { confirmAction } from '@/utils/confirm'
-import { notifySuccess } from '@/utils/notify'
+import { notifyError, notifyInfo, notifySuccess } from '@/utils/notify'
+import { disableResultText, type DisableResult, type DisableResultText } from '@/utils/zovocardDisable'
 import {
   isValidCurrency,
   minorToRateInput,
@@ -75,11 +76,49 @@ const emptyBindingForm = (): ZovoCardBindingInput & { region: string } => ({
 })
 const bindingForm = reactive(emptyBindingForm())
 
+type ActionMode = 'sync' | 'issue' | 'disable'
+interface ActionModeSpec {
+  title: string
+  amountLabel: string
+  hint: string
+  max: (binding: ZovoCardBinding) => number
+  initial: number
+}
+const actionModes: Record<ActionMode, ActionModeSpec> = {
+  sync: {
+    title: 'admin.zovocard.action.sync',
+    amountLabel: 'admin.zovocard.action.syncLimit',
+    hint: 'admin.zovocard.action.syncHint',
+    max: () => 1000,
+    initial: 100,
+  },
+  issue: {
+    title: 'admin.zovocard.action.issue',
+    amountLabel: 'admin.zovocard.action.issueCount',
+    hint: 'admin.zovocard.action.issueHint',
+    max: () => 200,
+    initial: 10,
+  },
+  disable: {
+    title: 'admin.zovocard.action.disable',
+    amountLabel: 'admin.zovocard.action.disableCount',
+    hint: 'admin.zovocard.action.disableHint',
+    max: (binding) => Math.min(100, binding.available_stock),
+    initial: 1,
+  },
+}
+const notifyByTone: Record<DisableResultText['tone'], (message: string) => void> = {
+  success: notifySuccess,
+  warning: notifyInfo,
+  error: notifyError,
+}
+
 const actionDialogOpen = ref(false)
-const actionMode = ref<'sync' | 'issue'>('sync')
+const actionMode = ref<ActionMode>('sync')
 const actionBinding = ref<ZovoCardBinding | null>(null)
 const actionAmount = ref(10)
 const runningAction = ref(false)
+const actionSpec = computed(() => actionModes[actionMode.value])
 
 const plans = computed(() => catalog.value?.plans ?? [])
 const regions = computed(() => catalog.value?.payment_regions ?? [])
@@ -310,17 +349,40 @@ const handleDeleteBinding = async (binding: ZovoCardBinding) => {
   await loadBindings()
 }
 
-const openAction = (binding: ZovoCardBinding, mode: 'sync' | 'issue') => {
+const openAction = (binding: ZovoCardBinding, mode: ActionMode) => {
   actionBinding.value = binding
   actionMode.value = mode
-  actionAmount.value = mode === 'sync' ? 100 : 10
+  actionAmount.value = actionModes[mode].initial
   actionDialogOpen.value = true
+}
+
+const runDisable = async (binding: ZovoCardBinding, count: number) => {
+  const confirmed = await confirmAction({
+    description: t('admin.zovocard.action.disableConfirm', { count, plan: planLabel(binding.plan) }),
+    confirmText: t('admin.zovocard.action.disable'),
+    variant: 'destructive',
+  })
+  if (!confirmed) return
+  runningAction.value = true
+  try {
+    const response = await adminAPI.disableZovoCardStock(binding.id, { count })
+    const text = disableResultText(response.data.data as DisableResult)
+    actionDialogOpen.value = false
+    notifyByTone[text.tone](t(`admin.zovocard.action.disableResult.${text.key}`, text.params))
+  } finally {
+    runningAction.value = false
+    await Promise.all([refreshLists(), loadReconcile()])
+  }
 }
 
 const handleRunAction = async () => {
   const binding = actionBinding.value
   if (!binding) return
   const amount = Math.floor(Number(actionAmount.value))
+  if (actionMode.value === 'disable') {
+    await runDisable(binding, amount)
+    return
+  }
   if (actionMode.value === 'issue') {
     const confirmed = await confirmAction({
       description: t('admin.zovocard.action.issueConfirm', { count: amount, plan: planLabel(binding.plan), fee: estimatedFee.value }),
@@ -597,6 +659,9 @@ onMounted(async () => {
                 <div class="flex flex-wrap justify-end gap-2">
                   <Button size="sm" variant="outline" @click="openAction(binding, 'sync')">{{ t('admin.zovocard.action.sync') }}</Button>
                   <Button size="sm" variant="outline" @click="openAction(binding, 'issue')">{{ t('admin.zovocard.action.issue') }}</Button>
+                  <Button size="sm" variant="outline" :disabled="binding.available_stock === 0" @click="openAction(binding, 'disable')">
+                    {{ t('admin.zovocard.action.disable') }}
+                  </Button>
                   <Button size="sm" variant="outline" @click="openEditBinding(binding)">{{ t('admin.common.edit') }}</Button>
                   <Button size="sm" variant="destructive" @click="handleDeleteBinding(binding)">{{ t('admin.common.delete') }}</Button>
                 </div>
@@ -784,7 +849,7 @@ onMounted(async () => {
     <Dialog v-model:open="actionDialogOpen">
       <DialogScrollContent class="w-[calc(100vw-1rem)] max-w-lg p-4 sm:p-6">
         <DialogHeader>
-          <DialogTitle>{{ actionMode === 'sync' ? t('admin.zovocard.action.sync') : t('admin.zovocard.action.issue') }}</DialogTitle>
+          <DialogTitle>{{ t(actionSpec.title) }}</DialogTitle>
         </DialogHeader>
         <form v-if="actionBinding" class="space-y-4" @submit.prevent="handleRunAction">
           <p class="text-sm text-muted-foreground">
@@ -792,12 +857,13 @@ onMounted(async () => {
           </p>
           <div>
             <label class="mb-1.5 block text-xs font-medium text-muted-foreground">
-              {{ actionMode === 'sync' ? t('admin.zovocard.action.syncLimit') : t('admin.zovocard.action.issueCount') }}
+              {{ t(actionSpec.amountLabel) }}
             </label>
-            <Input v-model.number="actionAmount" type="number" min="1" :max="actionMode === 'sync' ? 1000 : 200" />
+            <Input v-model.number="actionAmount" type="number" min="1" :max="actionSpec.max(actionBinding)" />
           </div>
-          <p class="text-xs text-muted-foreground">
-            {{ actionMode === 'sync' ? t('admin.zovocard.action.syncHint') : t('admin.zovocard.action.issueHint', { fee: estimatedFee }) }}
+          <p class="text-xs text-muted-foreground">{{ t(actionSpec.hint, { fee: estimatedFee }) }}</p>
+          <p v-if="actionMode === 'disable' && actionBinding.auto_replenish" class="text-xs text-amber-700">
+            {{ t('admin.zovocard.action.disableAutoWarning') }}
           </p>
           <div class="flex justify-end gap-2">
             <Button type="button" variant="outline" @click="actionDialogOpen = false">{{ t('admin.common.cancel') }}</Button>
