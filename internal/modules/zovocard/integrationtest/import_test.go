@@ -44,6 +44,13 @@ type fakeProvider struct {
 	findCalls []int64
 	findErr   error
 
+	// disableCalls 记录每次停用调用收到的 ID。
+	disableCalls [][]int64
+	// disableErr 非空时停用调用直接返回它。
+	disableErr error
+	// disableOnly 非空时卡台只确认其中的 ID。
+	disableOnly map[int64]bool
+
 	spendable string
 	plans     []zovocardcontract.Plan
 }
@@ -405,4 +412,25 @@ func TestSyncStillBlocksSoldCodes(t *testing.T) {
 	if got := f.availableSecrets(t); got != 0 {
 		t.Fatalf("available secrets = %d, want 0", got)
 	}
+}
+
+// DisableCDKs 把仍是 unused 的码改成 disabled，并返回这些码的 ID。
+func (f *fakeProvider) DisableCDKs(_ context.Context, _ zovocardcontract.Credentials, ids []int64) ([]int64, error) {
+	f.disableCalls = append(f.disableCalls, append([]int64(nil), ids...))
+	if f.disableErr != nil {
+		return nil, f.disableErr
+	}
+	disabled := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if f.disableOnly != nil && !f.disableOnly[id] {
+			continue
+		}
+		for i := range f.cdks {
+			if f.cdks[i].ID == id && f.cdks[i].Status == "unused" {
+				f.cdks[i].Status = "disabled"
+				disabled = append(disabled, id)
+			}
+		}
+	}
+	return disabled, nil
 }

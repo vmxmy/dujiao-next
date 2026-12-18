@@ -26,6 +26,7 @@ type AdminService interface {
 	DeleteBinding(id uint) error
 	SyncExisting(ctx context.Context, input zovocardapp.SyncInput) (*zovocarddomain.Job, error)
 	IssueNew(ctx context.Context, input zovocardapp.IssueInput) (*zovocarddomain.Job, error)
+	DisableStock(ctx context.Context, input zovocardapp.DisableInput) (*zovocardapp.DisableResult, error)
 	ListJobs(filter zovocardcontract.JobFilter) ([]zovocarddomain.Job, int64, error)
 	RetryJob(ctx context.Context, jobID uint) (*zovocarddomain.Job, error)
 	GetReconcile() (*zovocardapp.ReconcileView, error)
@@ -46,6 +47,10 @@ func NewAdminHandler(service AdminService) *AdminHandler {
 
 type issueRequest struct {
 	Count int `json:"count" binding:"required,min=1,max=200"`
+}
+
+type disableRequest struct {
+	Count int `json:"count" binding:"required,min=1,max=100"`
 }
 
 type syncRequest struct {
@@ -185,6 +190,25 @@ func (h *AdminHandler) IssueNew(c *gin.Context) {
 	response.Success(c, job)
 }
 
+func (h *AdminHandler) DisableStock(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	var req disableRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
+	adminID, _ := ginutil.GetAdminID(c)
+	result, err := h.service.DisableStock(c.Request.Context(), zovocardapp.DisableInput{BindingID: id, Count: req.Count, AdminID: adminID})
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 func (h *AdminHandler) ListJobs(c *gin.Context) {
 	page, pageSize := ginutil.ParsePagination(c)
 	bindingID, err := ginutil.ParseQueryUint(c.Query("binding_id"), false)
@@ -258,6 +282,7 @@ var errorMappings = []errorMapping{
 	{zovocardcontract.ErrJobNotRetryable, response.CodeBadRequest, "error.zovocard_job_not_retryable"},
 	{zovocardcontract.ErrJobInProgress, response.CodeBadRequest, "error.zovocard_job_in_progress"},
 	{zovocardcontract.ErrReconcileInProgress, response.CodeBadRequest, "error.zovocard_reconcile_in_progress"},
+	{zovocardcontract.ErrCDKNotVisible, response.CodeBadRequest, "error.zovocard_cdk_not_visible"},
 	{zovocardcontract.ErrPersistFailed, response.CodeInternal, "error.zovocard_persist_failed"},
 	{zovocardcontract.ErrProviderUnreachable, response.CodeInternal, "error.zovocard_provider_unreachable"},
 	{zovocardcontract.ErrProviderUncertain, response.CodeInternal, "error.zovocard_provider_uncertain"},

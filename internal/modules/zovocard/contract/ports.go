@@ -53,13 +53,13 @@ type ImportedCDKRepository interface {
 	// Relink 把已有导入记录改连到新写入的卡密：按 ProviderCDKID 覆盖归属与卡密关联，并清除失效标记。
 	Relink(items []zovocarddomain.ImportedCDK) error
 	ListByCardSecretIDs(ids []uint) ([]zovocarddomain.ImportedCDK, error)
-	// MarkDead 记录卡台报告的失效状态；只应在事务句柄上与下架一起调用。
+	// MarkDead 记录卡台报告的失效状态；只应在事务句柄上调用。对账与下架同一事务；管理员停用要等卡台答复，在下架之后另开事务。
 	MarkDead(marks []DeadMark, at time.Time) error
 	// ListDead 按 dead_at 倒序列出失效码；after 非空时只返回 dead_at 晚于它的记录。
 	ListDead(after *time.Time, limit int) ([]zovocarddomain.ImportedCDK, error)
 }
 
-// DeadMark 是下架事务里对一条导入记录的标记；Withdrawn 为 false 表示卡密已被订单占用。
+// DeadMark 是对一条导入记录的失效标记；Withdrawn 为 false 表示卡密已被订单占用。
 type DeadMark struct {
 	ProviderCDKID int64
 	Status        string

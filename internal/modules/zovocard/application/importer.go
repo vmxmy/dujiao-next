@@ -20,6 +20,7 @@ import (
 
 const (
 	cdkStatusUnused    = "unused"
+	cdkStatusDisabled  = "disabled"
 	syncPageSize       = 100
 	syncMaxPages       = 50
 	maxSyncLimit       = 1000

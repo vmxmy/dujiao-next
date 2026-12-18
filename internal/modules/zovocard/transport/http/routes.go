@@ -14,6 +14,7 @@ func RegisterAdminRoutes(admin gin.IRoutes, handler *AdminHandler) {
 	admin.DELETE("/zovocard/bindings/:id", handler.DeleteBinding)
 	admin.POST("/zovocard/bindings/:id/sync", handler.SyncExisting)
 	admin.POST("/zovocard/bindings/:id/issue", handler.IssueNew)
+	admin.POST("/zovocard/bindings/:id/disable", handler.DisableStock)
 	admin.GET("/zovocard/jobs", handler.ListJobs)
 	admin.POST("/zovocard/jobs/:id/retry", handler.RetryJob)
 	admin.GET("/zovocard/reconcile", handler.GetReconcile)

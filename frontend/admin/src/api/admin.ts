@@ -651,6 +651,7 @@ export const adminAPI = {
   deleteZovoCardBinding: (id: number) => api.delete(`/admin/zovocard/bindings/${id}`),
   syncZovoCardBinding: (id: number, data: { limit: number }) => api.post(`/admin/zovocard/bindings/${id}/sync`, data),
   issueZovoCardBinding: (id: number, data: { count: number }) => api.post(`/admin/zovocard/bindings/${id}/issue`, data),
+  disableZovoCardStock: (id: number, data: { count: number }) => api.post(`/admin/zovocard/bindings/${id}/disable`, data),
   getZovoCardJobs: (params?: Record<string, unknown>) => api.get('/admin/zovocard/jobs', { params }),
   retryZovoCardJob: (id: number) => api.post(`/admin/zovocard/jobs/${id}/retry`),
   // Product Mappings

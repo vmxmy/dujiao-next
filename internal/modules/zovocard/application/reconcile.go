@@ -8,6 +8,7 @@ import (
 
 	"github.com/dujiao-next/internal/cache"
 	"github.com/dujiao-next/internal/logger"
+	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	zovocardcontract "github.com/dujiao-next/internal/modules/zovocard/contract"
 	zovocarddomain "github.com/dujiao-next/internal/modules/zovocard/domain"
 )
@@ -133,7 +134,7 @@ func (s *Service) refresh(ctx context.Context, creds zovocardcontract.Credential
 	if err != nil {
 		return fmt.Errorf("scan unused cdks: %w", err)
 	}
-	held, unlinked, err := s.loadHeld()
+	held, unlinked, err := s.loadHeld(func(cardsecretdomain.Secret) bool { return true })
 	if err != nil {
 		return fmt.Errorf("load held stock: %w", err)
 	}
