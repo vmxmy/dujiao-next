@@ -249,6 +249,26 @@ func TestDisableStockPrecheckFailureKeepsStock(t *testing.T) {
 	}
 }
 
+func TestDisableStockRefusesWhenOlderCodesAreNotVisible(t *testing.T) {
+	f := newFixture(t, zovocardapp.BindingInput{Plan: "plus"})
+	f.importUnused(t, 1, 2)
+	// 换了 API Key：旧码 1、2 新 Key 看不到；新码 3、4 后入库，卡密 ID 更大。
+	f.provider.cdks = nil
+	f.importUnused(t, 3, 4)
+
+	_, err := f.disableStock(4)
+
+	if !errors.Is(err, zovocardcontract.ErrCDKNotVisible) {
+		t.Fatalf("err = %v, want %v", err, zovocardcontract.ErrCDKNotVisible)
+	}
+	if got := f.availableSecrets(t); got != 4 {
+		t.Fatalf("available secrets = %d, want 4", got)
+	}
+	if len(f.provider.disableCalls) != 0 {
+		t.Fatalf("disable calls = %v, want none", f.provider.disableCalls)
+	}
+}
+
 func TestDisableStockWithoutProviderCalls(t *testing.T) {
 	tests := []struct {
 		name    string

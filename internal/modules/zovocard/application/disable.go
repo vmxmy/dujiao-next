@@ -36,13 +36,16 @@ func (s *Service) DisableStock(ctx context.Context, input DisableInput) (*Disabl
 	if len(picked) == 0 {
 		return result, nil
 	}
-	// 换过 API Key 时卡台看不到这批码：此时下架会让库存搁浅，「同步已有码」也导不回来，所以先确认卡台看得见。
-	cdk, err := s.findCDK(ctx, creds, picked[0].ProviderCDKID)
-	if err != nil {
-		return nil, wrapQueryError(err)
-	}
-	if cdk == nil {
-		return nil, zovocardcontract.ErrCDKNotVisible
+	// 换过 API Key 时卡台看不到旧码：此时下架会让库存搁浅，「同步已有码」也导不回来，所以先确认卡台看得见。
+	// picked 从新到旧排列，旧 Key 的码只会落在最旧的一端，所以查最新和最旧两张。
+	for _, code := range slices.Compact([]zovocarddomain.HeldCode{picked[0], picked[len(picked)-1]}) {
+		cdk, err := s.findCDK(ctx, creds, code.ProviderCDKID)
+		if err != nil {
+			return nil, wrapQueryError(err)
+		}
+		if cdk == nil {
+			return nil, zovocardcontract.ErrCDKNotVisible
+		}
 	}
 
 	withdrawn, err := s.withdrawHeld(picked, s.now())
