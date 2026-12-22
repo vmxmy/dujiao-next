@@ -55,7 +55,7 @@ type ImportedCDKRepository interface {
 	ListByCardSecretIDs(ids []uint) ([]zovocarddomain.ImportedCDK, error)
 	// MarkDead 记录卡台报告的失效状态；只应在事务句柄上调用。对账与下架同一事务；管理员停用要等卡台答复，在下架之后另开事务。
 	MarkDead(marks []DeadMark, at time.Time) error
-	// ListDead 按 dead_at 倒序列出失效码；after 非空时只返回 dead_at 晚于它的记录。
+	// ListDead 按 dead_at 倒序列出失效码；after 非空时只返回 dead_at 晚于它的记录，limit 不大于 0 时不限条数。
 	ListDead(after *time.Time, limit int) ([]zovocarddomain.ImportedCDK, error)
 }
 
