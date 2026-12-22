@@ -1,3 +1,5 @@
+import type { ZovoCardReconcilePlan } from '@/api/types'
+
 const CENTS = 100
 
 export const minorToUnit = (minor: number) => (Number(minor || 0) / CENTS).toFixed(2)
@@ -30,4 +32,13 @@ export const permitReasonText = (allowed: boolean, reason: string): PermitReason
     return { key: 'priceMissing', params: { plan: reason.slice('unknown:price_missing:'.length) } }
   }
   return { key: 'unknown', params: { reason } }
+}
+
+export const planCostReason = (
+  row: Pick<ZovoCardReconcilePlan, 'plan' | 'price' | 'known'>,
+): PermitReasonText | null => {
+  if (row.known) return null
+  const currency = row.price?.currency.trim() ?? ''
+  if (!currency) return { key: 'priceMissing', params: { plan: row.plan } }
+  return { key: 'rateMissing', params: { currency } }
 }

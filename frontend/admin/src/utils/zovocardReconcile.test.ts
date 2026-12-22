@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { minorToRateInput, permitReasonText, rateInputToMinor } from './zovocardReconcile'
+import { minorToRateInput, permitReasonText, planCostReason, rateInputToMinor } from './zovocardReconcile'
 
 describe('zovocard rate input', () => {
   it('converts 1 U = 58.20 PHP to 5820 minor units and back', () => {
@@ -24,5 +24,29 @@ describe('permitReasonText', () => {
     expect(permitReasonText(false, 'unknown:rate_missing:PHP')).toEqual({ key: 'rateMissing', params: { currency: 'PHP' } })
     expect(permitReasonText(false, 'unknown:price_missing:ghost')).toEqual({ key: 'priceMissing', params: { plan: 'ghost' } })
     expect(permitReasonText(false, 'unknown:x')).toEqual({ key: 'unknown', params: { reason: 'unknown:x' } })
+  })
+})
+
+describe('planCostReason', () => {
+  it('returns null when cost is known', () => {
+    expect(planCostReason({ plan: 'usd', price: { currency: 'USD', amount_minor: 100 }, known: true })).toBeNull()
+  })
+
+  it('returns priceMissing with plan key when price is null or currency is empty', () => {
+    expect(planCostReason({ plan: 'ghost', price: null, known: false })).toEqual({
+      key: 'priceMissing',
+      params: { plan: 'ghost' },
+    })
+    expect(planCostReason({ plan: 'blank', price: { currency: '', amount_minor: 0 }, known: false })).toEqual({
+      key: 'priceMissing',
+      params: { plan: 'blank' },
+    })
+  })
+
+  it('returns rateMissing with price currency when price is present', () => {
+    expect(planCostReason({ plan: 'plus', price: { currency: 'PHP', amount_minor: 98214 }, known: false })).toEqual({
+      key: 'rateMissing',
+      params: { currency: 'PHP' },
+    })
   })
 })
