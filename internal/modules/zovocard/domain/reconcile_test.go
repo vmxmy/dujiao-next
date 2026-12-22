@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
@@ -209,5 +210,85 @@ func TestDueConditionAlerts(t *testing.T) {
 				t.Fatalf("alerts = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCheckoutPriceMarshalJSON(t *testing.T) {
+	tests := []struct {
+		name  string
+		price CheckoutPrice
+		want  string
+	}{
+		{"missing price", CheckoutPrice{}, `null`},
+		{"empty currency with amount", CheckoutPrice{Currency: "", AmountMinor: 100}, `null`},
+		{"priced plan", CheckoutPrice{Currency: "PHP", AmountMinor: 98214}, `{"currency":"PHP","amount_minor":98214}`},
+		{"free plan with currency", CheckoutPrice{Currency: "PHP", AmountMinor: 0}, `{"currency":"PHP","amount_minor":0}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := json.Marshal(tt.price)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if string(got) != tt.want {
+				t.Fatalf("json = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlanLiabilityPriceJSONRoundTrip(t *testing.T) {
+	got := AssessSolvency(
+		map[string]PlanStock{
+			"ghost": {Unused: 1},
+			"free":  {Unused: 3},
+			"plus":  {Unused: 2, ImportedUnused: 1},
+		},
+		map[string]CheckoutPrice{
+			"free": {Currency: "PHP", AmountMinor: 0},
+			"plus": {Currency: "PHP", AmountMinor: 98214},
+		},
+		CheckoutRate{Currency: "PHP", MinorPerU: 5820},
+		100_000,
+	)
+
+	wantPlans := `[{"plan":"free","unused":3,"imported_unused":0,"price":{"currency":"PHP","amount_minor":0},"cost_minor":0,"known":true,"liability_minor":0},{"plan":"ghost","unused":1,"imported_unused":0,"price":null,"cost_minor":0,"known":false,"liability_minor":0},{"plan":"plus","unused":2,"imported_unused":1,"price":{"currency":"PHP","amount_minor":98214},"cost_minor":1688,"known":true,"liability_minor":3376}]`
+
+	firstPlans, err := json.Marshal(got.Plans)
+	if err != nil {
+		t.Fatalf("marshal plans: %v", err)
+	}
+	if string(firstPlans) != wantPlans {
+		t.Fatalf("first plans json = %s, want %s", firstPlans, wantPlans)
+	}
+
+	rawState, err := json.Marshal(ReconcileState{Plans: got.Plans})
+	if err != nil {
+		t.Fatalf("marshal state: %v", err)
+	}
+	var reloaded ReconcileState
+	if err := json.Unmarshal(rawState, &reloaded); err != nil {
+		t.Fatalf("unmarshal state: %v", err)
+	}
+	reloadedPlans, err := json.Marshal(reloaded.Plans)
+	if err != nil {
+		t.Fatalf("marshal reloaded plans: %v", err)
+	}
+	if string(reloadedPlans) != wantPlans {
+		t.Fatalf("reloaded plans json = %s, want %s", reloadedPlans, wantPlans)
+	}
+
+	legacyJSON := `{"plans":[{"plan":"ghost","unused":1,"imported_unused":0,"price":{"currency":"","amount_minor":0},"cost_minor":0,"known":false,"liability_minor":0}]}`
+	var legacyState ReconcileState
+	if err := json.Unmarshal([]byte(legacyJSON), &legacyState); err != nil {
+		t.Fatalf("unmarshal legacy state: %v", err)
+	}
+	legacyPlans, err := json.Marshal(legacyState.Plans)
+	if err != nil {
+		t.Fatalf("marshal legacy plans: %v", err)
+	}
+	wantLegacy := `[{"plan":"ghost","unused":1,"imported_unused":0,"price":null,"cost_minor":0,"known":false,"liability_minor":0}]`
+	if string(legacyPlans) != wantLegacy {
+		t.Fatalf("legacy plans json = %s, want %s", legacyPlans, wantLegacy)
 	}
 }
