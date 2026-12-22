@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -10,9 +11,18 @@ import (
 type UMinor int64
 
 // CheckoutPrice 是套餐在兑换时扣款的原币价格，单位是 Currency 的最小单位。
+// Currency 为空表示目录没有标价，JSON 序列化为 null。
 type CheckoutPrice struct {
 	Currency    string `json:"currency"`
 	AmountMinor int64  `json:"amount_minor"`
+}
+
+func (p CheckoutPrice) MarshalJSON() ([]byte, error) {
+	if p.Currency == "" {
+		return []byte("null"), nil
+	}
+	type raw CheckoutPrice
+	return json.Marshal(raw(p))
 }
 
 // CheckoutRate 是运营维护的唯一汇率：1 U 可换多少 Currency 最小单位（58.20 PHP/U 记为 5820）。
