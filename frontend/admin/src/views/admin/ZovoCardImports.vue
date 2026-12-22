@@ -32,6 +32,7 @@ import {
   minorToRateInput,
   minorToUnit,
   permitReasonText,
+  planCostReason,
   rateInputToMinor,
 } from '@/utils/zovocardReconcile'
 
@@ -154,6 +155,9 @@ const targetLabel = (productId: number, skuId: number) => {
 }
 
 const reconcileState = computed(() => reconcile.value?.state ?? null)
+const planRows = computed(() =>
+  (reconcileState.value?.plans ?? []).map((plan) => ({ plan, costReason: planCostReason(plan) })),
+)
 const permitText = computed(() => {
   const permit = reconcile.value?.restock_permit
   return permit ? permitReasonText(permit.allowed, permit.reason) : null
@@ -732,17 +736,22 @@ onMounted(async () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                <TableRow v-if="reconcileState.plans.length === 0">
+                <TableRow v-if="planRows.length === 0">
                   <TableCell :colspan="6" class="px-4 py-8 text-center text-muted-foreground">{{ t('admin.zovocard.reconcile.plans.empty') }}</TableCell>
                 </TableRow>
-                <TableRow v-for="plan in reconcileState.plans" :key="plan.plan">
+                <TableRow v-for="{ plan, costReason } in planRows" :key="plan.plan">
                   <TableCell class="px-4 py-3 text-sm">{{ planLabel(plan.plan) }}</TableCell>
                   <TableCell class="px-4 py-3 text-sm">{{ plan.unused }}</TableCell>
                   <TableCell class="px-4 py-3 text-sm">{{ plan.imported_unused }}</TableCell>
                   <TableCell class="px-4 py-3 text-sm">{{ formatPrice(plan.price) }}</TableCell>
                   <TableCell class="px-4 py-3 text-sm">
-                    <span v-if="plan.known">{{ formatU(plan.cost_minor) }}</span>
-                    <span v-else class="text-amber-700">{{ t('admin.zovocard.reconcile.plans.costUnknown') }}</span>
+                    <span v-if="!costReason">{{ formatU(plan.cost_minor) }}</span>
+                    <template v-else>
+                      <span class="text-amber-700">{{ t('admin.zovocard.reconcile.plans.costUnknown') }}</span>
+                      <p class="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                        {{ t(`admin.zovocard.reconcile.reasons.${costReason.key}`, costReason.params) }}
+                      </p>
+                    </template>
                   </TableCell>
                   <TableCell class="px-4 py-3 text-right text-sm font-medium">{{ formatU(plan.liability_minor) }}</TableCell>
                 </TableRow>
