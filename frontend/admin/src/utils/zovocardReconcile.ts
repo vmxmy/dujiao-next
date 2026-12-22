@@ -26,5 +26,8 @@ export const permitReasonText = (allowed: boolean, reason: string): PermitReason
   if (reason.startsWith('unknown:rate_missing:')) {
     return { key: 'rateMissing', params: { currency: reason.slice('unknown:rate_missing:'.length) } }
   }
+  if (reason.startsWith('unknown:price_missing:')) {
+    return { key: 'priceMissing', params: { plan: reason.slice('unknown:price_missing:'.length) } }
+  }
   return { key: 'unknown', params: { reason } }
 }
