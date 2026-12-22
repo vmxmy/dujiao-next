@@ -435,6 +435,71 @@ func TestDeadCodeAlertIsRetriedUntilSent(t *testing.T) {
 	}
 }
 
+func TestDeadCodeAlertIncludesFullBacklogAboveRecentLimit(t *testing.T) {
+	f := newFixture(t, zovocardapp.BindingInput{Plan: "plus"})
+	ids := make([]int64, 60)
+	for i := range ids {
+		ids[i] = int64(i + 1)
+	}
+	f.importUnused(t, ids...)
+	for _, id := range ids {
+		f.setStatus(id, "consumed")
+	}
+	f.notifier.failNext = 2
+
+	// 前两轮各确认下架 30 张失效码，但告警投递均失败，水位线不得前移。
+	for round := 1; round <= 2; round++ {
+		state := f.reconcile(t).State
+		if state.WithdrawnCount != 30 {
+			t.Fatalf("round %d withdrawn = %d, want 30", round, state.WithdrawnCount)
+		}
+		if len(f.notifier.alerts) != 0 || state.DeadNotifiedThrough != nil {
+			t.Fatalf("round %d failed delivery must not advance watermark: alerts=%v through=%v", round, f.notifier.kinds(), state.DeadNotifiedThrough)
+		}
+	}
+
+	// 第三轮投递成功：一次告警覆盖全部 60 张失效码，水位线推进到其中最新的 dead_at。
+	third := f.reconcile(t)
+	if want := []string{zovocarddomain.AlertDeadCodes}; !reflect.DeepEqual(f.notifier.kinds(), want) {
+		t.Fatalf("alerts after third run = %v, want %v", f.notifier.kinds(), want)
+	}
+	deadAlert := f.notifier.alerts[0].Dead
+	if len(deadAlert) != 60 {
+		t.Fatalf("dead alert count = %d, want 60", len(deadAlert))
+	}
+	var latestDeadAt time.Time
+	notified := make(map[int64]int, 60)
+	for _, record := range deadAlert {
+		notified[record.ProviderCDKID]++
+		if record.DeadAt == nil {
+			t.Fatalf("cdk %d missing dead_at", record.ProviderCDKID)
+		}
+		if record.DeadAt.After(latestDeadAt) {
+			latestDeadAt = *record.DeadAt
+		}
+	}
+	if len(notified) != 60 {
+		t.Fatalf("distinct notified codes = %d, want 60", len(notified))
+	}
+	for _, id := range ids {
+		if notified[id] != 1 {
+			t.Fatalf("cdk %d notified %d times, want 1", id, notified[id])
+		}
+	}
+	if third.State.DeadNotifiedThrough == nil || !third.State.DeadNotifiedThrough.Equal(latestDeadAt) {
+		t.Fatalf("watermark = %v, want %v", third.State.DeadNotifiedThrough, latestDeadAt)
+	}
+
+	// 第四轮不重复通知，且后台对账视图仍只列最近 50 条失效码。
+	fourth := f.reconcile(t)
+	if want := []string{zovocarddomain.AlertDeadCodes}; !reflect.DeepEqual(f.notifier.kinds(), want) {
+		t.Fatalf("alerts after fourth run = %v, want no duplicate alert", f.notifier.kinds())
+	}
+	if len(fourth.DeadCodes) != 50 {
+		t.Fatalf("reconcile view dead codes = %d, want 50", len(fourth.DeadCodes))
+	}
+}
+
 func TestSaveConfigValidatesCheckoutRate(t *testing.T) {
 	f := newFixture(t, zovocardapp.BindingInput{Plan: "plus"})
 	tests := []struct {

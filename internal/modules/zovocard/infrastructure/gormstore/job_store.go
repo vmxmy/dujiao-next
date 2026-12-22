@@ -210,8 +210,12 @@ func (r *ImportedCDKStore) ListDead(after *time.Time, limit int) ([]zovocarddoma
 	if after != nil {
 		query = query.Where("dead_at > ?", *after)
 	}
+	query = query.Order("dead_at DESC, id DESC")
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
 	var items []zovocarddomain.ImportedCDK
-	if err := query.Order("dead_at DESC, id DESC").Limit(limit).Find(&items).Error; err != nil {
+	if err := query.Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil

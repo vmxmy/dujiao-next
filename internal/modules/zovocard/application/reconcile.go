@@ -241,7 +241,7 @@ func (s *Service) notify(prev *zovocarddomain.ReconcileState, next *zovocarddoma
 
 // notifyDeadCodes 失效码是事件：每张码只通知一次，用 dead_at 水位线记录已通知到哪里。
 func (s *Service) notifyDeadCodes(next *zovocarddomain.ReconcileState) {
-	dead, err := s.importedCDKs.ListDead(next.DeadNotifiedThrough, recentDeadLimit)
+	dead, err := s.importedCDKs.ListDead(next.DeadNotifiedThrough, 0)
 	if err != nil {
 		logger.Warnw("zovocard_reconcile_list_dead_failed", "error", err)
 		return
