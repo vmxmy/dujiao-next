@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import ListPagination from '@/components/ListPagination.vue'
 import { useListRefresh, type ListFetchOptions } from '@/composables/useListRefresh'
+import { useAdminAuthStore } from '@/stores/auth'
 import { copyText } from '@/utils/clipboard'
 import {
   orderStatusClass,
@@ -56,6 +57,7 @@ const showFulfillmentModal = ref(false)
 const selectedOrder = ref<AdminOrder | null>(null)
 const fulfillmentParentId = ref<number | null>(null)
 const maxRefundDays = ref(30)
+const authStore = useAdminAuthStore()
 const route = useRoute()
 const { t, locale } = useI18n()
 const userDetailLink = (userId: number) => adminUrl(`/users/${userId}`)
@@ -122,6 +124,7 @@ const fetchOrders = async (page = 1, options: ListFetchOptions = {}) => {
 }
 
 const fetchRefundConfig = async () => {
+  if (!authStore.hasPermission('GET:/admin/settings')) return
   try {
     const res = await adminAPI.getSettings({ key: 'order_config' })
     maxRefundDays.value = normalizeMaxRefundDays(res.data?.data?.max_refund_days)

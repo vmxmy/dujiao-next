@@ -87,6 +87,9 @@ const authStore = useAdminAuthStore()
 const canRegisterAfterSale = computed(() => authStore.hasPermission('POST:/admin/account-after-sales'))
 const canViewSupplyItem = computed(() => authStore.hasPermission('GET:/admin/supply/items/:id'))
 const canRedeliver = computed(() => authStore.hasPermission('POST:/admin/orders/:id/redeliver-accounts'))
+const canViewProcurement = computed(() => authStore.hasPermission('GET:/admin/procurement-orders'))
+const hasWalletRefundPermission = computed(() => authStore.hasPermission('POST:/admin/orders/:id/refund-to-wallet'))
+const hasManualRefundPermission = computed(() => authStore.hasPermission('POST:/admin/orders/:id/manual-refund'))
 const afterSaleLink = (id: number) => adminUrl(`/account-after-sales?id=${id}`)
 
 const registerOpen = ref(false)
@@ -454,10 +457,10 @@ const shouldShowRefundCard = (order: AdminOrder | null) => {
   if (!isPaidOrder(order)) return false
   if (order.status === 'canceled') return false
   if (isOrderRefundWindowExpired(order)) return false
-  return true
+  return hasManualRefundPermission.value || canSelectWalletRefundTab(order)
 }
 
-const canSelectWalletRefundTab = (order: AdminOrder | null) => Boolean(order?.user_id)
+const canSelectWalletRefundTab = (order: AdminOrder | null) => hasWalletRefundPermission.value && Boolean(order?.user_id)
 
 const defaultRefundTab = (order: AdminOrder | null): 'manual' | 'wallet' => (canSelectWalletRefundTab(order) ? 'wallet' : 'manual')
 
@@ -547,6 +550,7 @@ const fetchOrderDetail = async (orderId: number) => {
     const response = await adminAPI.getOrder(orderId)
     selectedOrder.value = response.data.data
     ensureRefundTabAvailable(selectedOrder.value)
+    if (!canViewProcurement.value) return
     try {
       const procRes = await adminAPI.getProcurementOrders({ order_no: selectedOrder.value?.order_no, page_size: 1 })
       const procList = procRes.data.data
@@ -1308,6 +1312,7 @@ watch(
                 {{ t('admin.orders.refundTabWallet') }}
               </button>
               <button
+                v-if="hasManualRefundPermission"
                 type="button"
                 class="rounded-md px-3 py-1.5 text-xs transition-colors"
                 :class="refundTab === 'manual' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
