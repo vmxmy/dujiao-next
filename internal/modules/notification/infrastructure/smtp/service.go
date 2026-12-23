@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"mime"
+	"net"
 	"net/mail"
 	"net/smtp"
 	"strings"
@@ -51,12 +52,26 @@ func generateMessageID(from string) string {
 
 // Service 邮件发送服务
 type Service struct {
-	cfg *config.EmailConfig
+	cfg      *config.EmailConfig
+	timeouts smtpTimeouts
+}
+
+// smtpTimeouts 限定一次发送各阶段的最长耗时，session 从开始连接算起并覆盖全部阶段。
+type smtpTimeouts struct {
+	connect   time.Duration
+	handshake time.Duration
+	session   time.Duration
+}
+
+var defaultSMTPTimeouts = smtpTimeouts{
+	connect:   10 * time.Second,
+	handshake: 10 * time.Second,
+	session:   45 * time.Second,
 }
 
 // New 创建邮件服务
 func New(cfg *config.EmailConfig) *Service {
-	return &Service{cfg: cfg}
+	return &Service{cfg: cfg, timeouts: defaultSMTPTimeouts}
 }
 
 // SetConfig 更新运行时邮件配置
@@ -237,14 +252,57 @@ func (s *Service) prepareSMTPEnvelope(toEmail, fromNameOverride string) (string,
 
 // sendSMTPMessage 根据配置选择 SSL/STARTTLS/明文通道发送邮件。
 func (s *Service) sendSMTPMessage(addr, toEmail string, msg []byte) error {
-	recipients := []string{toEmail}
+	return normalizeEmailSendError(s.runSMTPSession(addr, toEmail, msg))
+}
+
+func (s *Service) runSMTPSession(addr, toEmail string, msg []byte) (err error) {
+	host := s.cfg.Host
+	tlsConfig := &tls.Config{ServerName: host}
+	sessionDeadline := time.Now().Add(s.timeouts.session)
+
+	conn, err := net.DialTimeout("tcp", addr, s.timeouts.connect)
+	if err != nil {
+		return err
+	}
+	defer closeSMTPConnOnError(conn, &err, host, addr)
+	if err := conn.SetDeadline(sessionDeadline); err != nil {
+		return err
+	}
+	handshake := func(run func() error) error {
+		deadline := time.Now().Add(s.timeouts.handshake)
+		if deadline.After(sessionDeadline) {
+			deadline = sessionDeadline
+		}
+		if err := conn.SetDeadline(deadline); err != nil {
+			return err
+		}
+		if err := run(); err != nil {
+			return fmt.Errorf("smtp tls handshake: %w", err)
+		}
+		return conn.SetDeadline(sessionDeadline)
+	}
+
+	sessionConn := conn
 	if s.cfg.UseSSL {
-		return normalizeEmailSendError(sendMailWithSSL(addr, s.cfg.Host, s.cfg.From, recipients, msg, s.cfg.Username, s.cfg.Password))
+		tlsConn := tls.Client(conn, tlsConfig)
+		if err := handshake(tlsConn.Handshake); err != nil {
+			return err
+		}
+		sessionConn = tlsConn
 	}
-	if s.cfg.UseTLS {
-		return normalizeEmailSendError(sendMailWithStartTLS(addr, s.cfg.Host, s.cfg.From, recipients, msg, s.cfg.Username, s.cfg.Password))
+	client, err := smtp.NewClient(sessionConn, host)
+	if err != nil {
+		return fmt.Errorf("smtp greeting: %w", err)
 	}
-	return normalizeEmailSendError(sendMailPlain(addr, s.cfg.Host, s.cfg.From, recipients, msg, s.cfg.Username, s.cfg.Password))
+	if s.cfg.UseTLS && !s.cfg.UseSSL {
+		if err := handshake(func() error { return client.StartTLS(tlsConfig) }); err != nil {
+			return err
+		}
+	}
+	if err := authenticateSMTPClient(client, host, s.cfg.Username, s.cfg.Password); err != nil {
+		return err
+	}
+	return sendSMTPData(client, host, addr, s.cfg.From, []string{toEmail}, msg)
 }
 
 func buildEmailMessageWithAttachment(from, to, subject, body, attachName, attachContent, replyTo string) string {
@@ -510,63 +568,6 @@ func buildEmailMessage(from, to, subject, body string, replyTo ...string) string
 	return buf.String()
 }
 
-func sendMailWithSSL(addr, host, from string, to []string, msg []byte, username, password string) (err error) {
-	conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: host})
-	if err != nil {
-		return err
-	}
-
-	client, err := smtp.NewClient(conn, host)
-	if err != nil {
-		if closeErr := conn.Close(); closeErr != nil && !isSMTPAlreadyClosedError(closeErr) {
-			logger.Debugw("smtp_tls_conn_close_failed", "host", host, "addr", addr, "error", closeErr)
-		}
-		return err
-	}
-	defer closeSMTPClientOnError(client, &err, host, addr)
-
-	if err := authenticateSMTPClient(client, host, username, password); err != nil {
-		return err
-	}
-
-	err = sendSMTPData(client, host, addr, from, to, msg)
-	return err
-}
-
-func sendMailWithStartTLS(addr, host, from string, to []string, msg []byte, username, password string) (err error) {
-	client, err := smtp.Dial(addr)
-	if err != nil {
-		return err
-	}
-	defer closeSMTPClientOnError(client, &err, host, addr)
-
-	if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
-		return err
-	}
-
-	if err := authenticateSMTPClient(client, host, username, password); err != nil {
-		return err
-	}
-
-	err = sendSMTPData(client, host, addr, from, to, msg)
-	return err
-}
-
-func sendMailPlain(addr, host, from string, to []string, msg []byte, username, password string) (err error) {
-	client, err := smtp.Dial(addr)
-	if err != nil {
-		return err
-	}
-	defer closeSMTPClientOnError(client, &err, host, addr)
-
-	if err := authenticateSMTPClient(client, host, username, password); err != nil {
-		return err
-	}
-
-	err = sendSMTPData(client, host, addr, from, to, msg)
-	return err
-}
-
 const (
 	smtpAuthMechanismPlain = "PLAIN"
 	smtpAuthMechanismLogin = "LOGIN"
@@ -699,7 +700,11 @@ func sendSMTPData(client *smtp.Client, host, addr, from string, to []string, msg
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return quitSMTPClient(client, host, addr)
+	// 服务器已接受邮件，QUIT 失败不影响投递结果；若当作失败会触发重试并重复发送。
+	if err := quitSMTPClient(client, host, addr); err != nil {
+		logger.Debugw("smtp_quit_failed_after_accept", "host", host, "addr", addr, "error", err)
+	}
+	return nil
 }
 
 // quitSMTPClient 优先执行 SMTP QUIT；仅在 QUIT 失败时补偿 Close 回收连接。
@@ -716,12 +721,12 @@ func quitSMTPClient(client smtpSessionCloser, host, addr string) error {
 	return nil
 }
 
-// closeSMTPClientOnError 仅在发送流程异常时兜底 Close，避免成功路径重复关闭噪音。
-func closeSMTPClientOnError(client *smtp.Client, sendErr *error, host, addr string) {
-	if client == nil || sendErr == nil || *sendErr == nil {
+// closeSMTPConnOnError 仅在发送流程异常时兜底 Close，避免成功路径重复关闭噪音。
+func closeSMTPConnOnError(conn net.Conn, sendErr *error, host, addr string) {
+	if *sendErr == nil {
 		return
 	}
-	if err := client.Close(); err != nil && !isSMTPAlreadyClosedError(err) {
+	if err := conn.Close(); err != nil && !isSMTPAlreadyClosedError(err) {
 		logger.Debugw("smtp_close_failed", "host", host, "addr", addr, "error", err)
 	}
 }
