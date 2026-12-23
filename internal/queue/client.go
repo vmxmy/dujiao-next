@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -156,6 +157,28 @@ func (c *Client) EnqueueNotificationDispatch(payload NotificationDispatchPayload
 	}
 	options := append([]asynq.Option{asynq.Queue(c.defaultQueue)}, opts...)
 	_, err = c.client.Enqueue(task, options...)
+	return err
+}
+
+// EnqueueNotificationDelivery 推送通知中心投递任务。
+// deliveryID 相同的任务只入队一次，因此分发任务重跑时不会重复投递。
+func (c *Client) EnqueueNotificationDelivery(payload NotificationDeliveryPayload, deliveryID string, maxRetry int) error {
+	if !c.Enabled() {
+		return nil
+	}
+	task, err := NewNotificationDeliveryTask(payload)
+	if err != nil {
+		return err
+	}
+	_, err = c.client.Enqueue(task,
+		asynq.Queue(c.defaultQueue),
+		asynq.MaxRetry(maxRetry),
+		asynq.TaskID(deliveryID),
+		asynq.Retention(24*time.Hour),
+	)
+	if errors.Is(err, asynq.ErrTaskIDConflict) {
+		return nil
+	}
 	return err
 }
 

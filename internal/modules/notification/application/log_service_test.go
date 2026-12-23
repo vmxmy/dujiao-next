@@ -62,16 +62,49 @@ func (s *notificationFeishuStub) SendMessage(_ context.Context, appID, appSecret
 	return nil
 }
 
+type notificationQueueStub struct {
+	deliveries []queue.NotificationDeliveryPayload
+}
+
+func (*notificationQueueStub) EnqueueNotificationDispatch(queue.NotificationDispatchPayload, int) error {
+	return nil
+}
+
+func (s *notificationQueueStub) EnqueueNotificationDelivery(payload queue.NotificationDeliveryPayload, _ string, _ int) error {
+	s.deliveries = append(s.deliveries, payload)
+	return nil
+}
+
+// dispatchAndDeliverOnce 分发事件，并把产生的每个投递任务各执行一次。
+func dispatchAndDeliverOnce(t *testing.T, service *Service, payload queue.NotificationDispatchPayload) map[string]error {
+	t.Helper()
+	queued := &notificationQueueStub{}
+	service.queueClient = queued
+	if err := service.Dispatch(context.Background(), "task-1", payload); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	results := make(map[string]error, len(queued.deliveries))
+	for _, delivery := range queued.deliveries {
+		results[delivery.Recipient] = service.Deliver(context.Background(), delivery, false)
+	}
+	return results
+}
+
 type notificationLogRepositoryStub struct {
 	items []domain.NotificationLog
 }
 
 func (r *notificationLogRepositoryStub) Create(item *domain.NotificationLog) error {
 	if item != nil {
-		copy := *item
-		copy.ID = uint(len(r.items) + 1)
-		r.items = append(r.items, copy)
+		item.ID = uint(len(r.items) + 1)
+		r.items = append(r.items, *item)
 	}
+	return nil
+}
+
+func (r *notificationLogRepositoryStub) UpdateResult(id uint, status, errorMessage string) error {
+	r.items[id-1].Status = status
+	r.items[id-1].ErrorMessage = errorMessage
 	return nil
 }
 
@@ -154,11 +187,7 @@ func TestServiceSendTestRecordsSuccessLog(t *testing.T) {
 
 func TestServiceDispatchSingleEventRecordsPerRecipientResult(t *testing.T) {
 	service, logService := setupLogService(t)
-	setting, err := service.settingService.GetNotificationCenterSetting()
-	if err != nil {
-		t.Fatalf("get notification center setting failed: %v", err)
-	}
-	dispatchErr := service.dispatchSingleEvent(context.Background(), setting, queue.NotificationDispatchPayload{
+	results := dispatchAndDeliverOnce(t, service, queue.NotificationDispatchPayload{
 		EventType: constants.NotificationEventOrderPaidSuccess,
 		BizType:   constants.NotificationBizTypeOrder,
 		BizID:     88,
@@ -169,8 +198,8 @@ func TestServiceDispatchSingleEventRecordsPerRecipientResult(t *testing.T) {
 			"customer_email": "member@example.com",
 		},
 	})
-	if !errors.Is(dispatchErr, contract.ErrSendFailed) {
-		t.Fatalf("expected send failure, got %v", dispatchErr)
+	if results["success@example.com"] != nil || !errors.Is(results["failure@example.com"], contract.ErrSendFailed) {
+		t.Fatalf("only the failed recipient should be retried, got %v", results)
 	}
 
 	items, total, err := logService.ListForAdmin(contract.LogListFilter{Page: 1, PageSize: 10, EventType: constants.NotificationEventOrderPaidSuccess})
@@ -206,7 +235,7 @@ func TestServiceDispatchSingleEventSendsFeishuAndRecordsEachRecipient(t *testing
 	}
 	service := NewService(notificationSettingsStub{notification: setting}, nil, nil, nil, logService, nil, feishuSender)
 
-	err := service.dispatchSingleEvent(context.Background(), setting, queue.NotificationDispatchPayload{
+	results := dispatchAndDeliverOnce(t, service, queue.NotificationDispatchPayload{
 		EventType: constants.NotificationEventOrderPaidSuccess,
 		BizType:   constants.NotificationBizTypeOrder,
 		BizID:     99,
@@ -217,8 +246,8 @@ func TestServiceDispatchSingleEventSendsFeishuAndRecordsEachRecipient(t *testing
 			"customer_email": "member@example.com",
 		},
 	})
-	if !errors.Is(err, contract.ErrSendFailed) {
-		t.Fatalf("expected one feishu failure, got %v", err)
+	if results["oc_success"] != nil || !errors.Is(results["oc_failure"], contract.ErrSendFailed) {
+		t.Fatalf("expected only oc_failure to be retried, got %v", results)
 	}
 	if len(feishuSender.calls) != 2 {
 		t.Fatalf("expected two feishu calls, got %d", len(feishuSender.calls))
@@ -246,5 +275,58 @@ func TestServiceDispatchSingleEventSendsFeishuAndRecordsEachRecipient(t *testing
 	}
 	if statuses["oc_success"] != notificationLogStatusSuccess || statuses["oc_failure"] != notificationLogStatusFailed {
 		t.Fatalf("unexpected feishu log statuses: %#v", statuses)
+	}
+}
+
+func TestServiceDeliverStopsWhenRecipientWasRemoved(t *testing.T) {
+	service, logService := setupLogService(t)
+	err := service.Deliver(context.Background(), queue.NotificationDeliveryPayload{
+		EventType: constants.NotificationEventExceptionAlert,
+		Channel:   constants.NotificationChannelEmail,
+		Recipient: "removed@example.com",
+		Title:     "Alert",
+		Body:      "Alert",
+	}, false)
+	if err != nil {
+		t.Fatalf("a stopped delivery must not be retried, got %v", err)
+	}
+	items, _, _ := logService.ListForAdmin(contract.LogListFilter{})
+	if len(items) != 1 || items[0].Status != notificationLogStatusFinalFailed || items[0].ErrorMessage != contract.ErrDeliveryStopped.Error() {
+		t.Fatalf("stopped delivery must leave a final failure: %#v", items)
+	}
+}
+
+type notificationCrashingEmailStub struct{}
+
+func (notificationCrashingEmailStub) SendCustomEmail(string, string, string) error {
+	panic("process killed while sending")
+}
+
+func TestServiceDeliverKeepsFinalFailureWhenLastAttemptCrashes(t *testing.T) {
+	service, logService := setupLogService(t)
+	service.emailService = notificationCrashingEmailStub{}
+	delivery := queue.NotificationDeliveryPayload{
+		EventType: constants.NotificationEventExceptionAlert,
+		Channel:   constants.NotificationChannelEmail,
+		Recipient: "success@example.com",
+		Title:     "Alert",
+		Body:      "Alert",
+	}
+	func() {
+		defer func() { _ = recover() }()
+		_ = service.Deliver(context.Background(), delivery, true)
+	}()
+	items, _, _ := logService.ListForAdmin(contract.LogListFilter{})
+	if len(items) != 1 || items[0].Status != notificationLogStatusFinalFailed {
+		t.Fatalf("crash during the last attempt must leave a final failure: %#v", items)
+	}
+
+	service.emailService = notificationEmailStub{}
+	if err := service.Deliver(context.Background(), delivery, true); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	items, _, _ = logService.ListForAdmin(contract.LogListFilter{})
+	if len(items) != 2 || items[1].Status != notificationLogStatusSuccess || items[1].ErrorMessage != "" {
+		t.Fatalf("a successful last attempt must be recorded as success: %#v", items)
 	}
 }

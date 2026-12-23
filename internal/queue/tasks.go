@@ -20,6 +20,8 @@ const (
 	TaskWalletRechargeExpire = constants.TaskWalletRechargeExpire
 	// TaskNotificationDispatch 通知中心分发任务
 	TaskNotificationDispatch = constants.TaskNotificationDispatch
+	// TaskNotificationDelivery 通知中心单收件人投递任务
+	TaskNotificationDelivery = constants.TaskNotificationDelivery
 	// TaskAffiliateConfirmCommissions 佣金到期确认任务
 	TaskAffiliateConfirmCommissions = constants.TaskAffiliateConfirmCommissions
 	// TaskAffiliateOrderPaid 支付后佣金创建失败时的重试任务
@@ -93,6 +95,20 @@ type NotificationDispatchPayload struct {
 	Data      map[string]interface{} `json:"data"`
 }
 
+// NotificationDeliveryPayload 通知中心投递任务载荷：一个任务只对应一个渠道的一个收件人，
+// 标题与正文在分发时已渲染，重试期间内容不变。
+type NotificationDeliveryPayload struct {
+	EventType string                 `json:"event_type"`
+	BizType   string                 `json:"biz_type"`
+	BizID     uint                   `json:"biz_id"`
+	Channel   string                 `json:"channel"`
+	Recipient string                 `json:"recipient"`
+	Locale    string                 `json:"locale"`
+	Title     string                 `json:"title"`
+	Body      string                 `json:"body"`
+	Variables map[string]interface{} `json:"variables"`
+}
+
 // NewWalletRechargeRefundEmailTask 创建钱包充值退款邮件任务。
 func NewWalletRechargeRefundEmailTask(payload WalletRechargeRefundEmailPayload) (*asynq.Task, error) {
 	body, err := json.Marshal(payload)
@@ -154,6 +170,15 @@ func NewNotificationDispatchTask(payload NotificationDispatchPayload) (*asynq.Ta
 		return nil, err
 	}
 	return asynq.NewTask(TaskNotificationDispatch, body), nil
+}
+
+// NewNotificationDeliveryTask 创建通知中心投递任务
+func NewNotificationDeliveryTask(payload NotificationDeliveryPayload) (*asynq.Task, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return asynq.NewTask(TaskNotificationDelivery, body), nil
 }
 
 // NewNotificationInventoryAlertCheckTask 创建库存告警巡检任务

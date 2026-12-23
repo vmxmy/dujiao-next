@@ -10,6 +10,9 @@ import (
 	"github.com/dujiao-next/internal/queue"
 )
 
+// notificationMaxRetry 是分发与投递任务的最大重试次数。
+const notificationMaxRetry = 5
+
 // Service 通知中心服务。
 type Service struct {
 	settingService contract.SettingsReader
@@ -60,11 +63,12 @@ func (s *Service) Enqueue(input contract.EnqueueInput) error {
 		Force:     input.Force,
 		Data:      format.JSONToMap(input.Data),
 	}
-	return s.queueClient.EnqueueNotificationDispatch(payload, 5)
+	return s.queueClient.EnqueueNotificationDispatch(payload, notificationMaxRetry)
 }
 
-// Dispatch 处理通知分发任务
-func (s *Service) Dispatch(ctx context.Context, payload queue.NotificationDispatchPayload) error {
+// Dispatch 处理通知分发任务：去重后为每个渠道的每个收件人各入队一个投递任务。
+// taskID 必须在同一任务的多次重试间保持不变，去重与入队都据此识别「自己上次没做完」。
+func (s *Service) Dispatch(ctx context.Context, taskID string, payload queue.NotificationDispatchPayload) error {
 	if s == nil {
 		return nil
 	}
@@ -82,7 +86,7 @@ func (s *Service) Dispatch(ctx context.Context, payload queue.NotificationDispat
 	}
 
 	if eventType == constants.NotificationEventExceptionAlertCheck {
-		return s.dispatchExceptionAlertCheck(ctx, setting, payload)
+		return s.dispatchExceptionAlertCheck(ctx, taskID, setting, payload)
 	}
-	return s.dispatchSingleEvent(ctx, setting, payload)
+	return s.dispatchSingleEvent(ctx, taskID, setting, payload)
 }

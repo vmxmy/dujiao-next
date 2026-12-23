@@ -25,4 +25,11 @@ func (c *Client) EnqueueNotificationDispatch(payload queue.NotificationDispatchP
 	return c.queue.EnqueueNotificationDispatch(payload, asynq.MaxRetry(maxRetry))
 }
 
+func (c *Client) EnqueueNotificationDelivery(payload queue.NotificationDeliveryPayload, deliveryID string, maxRetry int) error {
+	if c == nil || c.queue == nil {
+		return nil
+	}
+	return c.queue.EnqueueNotificationDelivery(payload, deliveryID, maxRetry)
+}
+
 var _ contract.DispatchQueue = (*Client)(nil)

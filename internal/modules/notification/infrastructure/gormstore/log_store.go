@@ -25,6 +25,14 @@ func (r *LogStore) Create(log *domain.NotificationLog) error {
 	return r.db.Create(log).Error
 }
 
+// UpdateResult 改写通知日志的发送结果
+func (r *LogStore) UpdateResult(id uint, status, errorMessage string) error {
+	return r.db.Model(&domain.NotificationLog{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"status":        status,
+		"error_message": errorMessage,
+	}).Error
+}
+
 // ListAdmin 管理端查询通知日志
 func (r *LogStore) ListAdmin(filter contract.LogListFilter) ([]domain.NotificationLog, int64, error) {
 	query := r.db.Model(&domain.NotificationLog{})

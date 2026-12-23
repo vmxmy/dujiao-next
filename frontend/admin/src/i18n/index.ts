@@ -4067,6 +4067,7 @@ const messages = {
             status: {
               success: '成功',
               failed: '失败',
+              finalFailed: '最终失败（不再重试）',
             },
             type: {
               live: '真实发送',
@@ -9340,6 +9341,7 @@ const messages = {
             status: {
               success: '成功',
               failed: '失敗',
+              finalFailed: '最終失敗（不再重試）',
             },
             type: {
               live: '真實發送',
@@ -14613,6 +14615,7 @@ const messages = {
             status: {
               success: 'Success',
               failed: 'Failed',
+              finalFailed: 'Final failure (no more retries)',
             },
             type: {
               live: 'Live send',

@@ -29,12 +29,12 @@ func isNotificationEventSupported(eventType string) bool {
 	}
 }
 
-func acquireNotificationDedupe(ctx context.Context, ttlSeconds int, payload queue.NotificationDispatchPayload) (bool, error) {
+func acquireNotificationDedupe(ctx context.Context, taskID string, ttlSeconds int, payload queue.NotificationDispatchPayload) (bool, error) {
 	if ttlSeconds <= 0 {
 		ttlSeconds = 300
 	}
 	key := buildNotificationDedupeKey(payload)
-	return cache.SetNX(ctx, key, "1", time.Duration(ttlSeconds)*time.Second)
+	return cache.Claim(ctx, key, taskID, time.Duration(ttlSeconds)*time.Second)
 }
 
 func buildNotificationDedupeKey(payload queue.NotificationDispatchPayload) string {
@@ -61,7 +61,15 @@ func buildNotificationDedupeKey(payload queue.NotificationDispatchPayload) strin
 		signature.WriteString(";")
 	}
 	hash := sha1.Sum([]byte(signature.String()))
-	return "notification:dedupe:" + hex.EncodeToString(hash[:])
+	return "notification:dedupe_claim:" + hex.EncodeToString(hash[:])
+}
+
+// buildNotificationDeliveryID 让同一分发任务重跑时对同一告警、渠道、收件人得到相同的投递任务 ID。
+func buildNotificationDeliveryID(taskID string, delivery queue.NotificationDeliveryPayload) string {
+	hash := sha1.Sum([]byte(fmt.Sprintf("%s|%s|%s|%d|%v|%s|%s",
+		taskID, delivery.EventType, delivery.BizType, delivery.BizID, delivery.Variables["alert_type_key"], delivery.Channel, delivery.Recipient,
+	)))
+	return "notification-delivery:" + hex.EncodeToString(hash[:])
 }
 
 func isInventoryAlertType(alertType string) bool {
@@ -73,14 +81,14 @@ func isInventoryAlertType(alertType string) bool {
 	}
 }
 
-func acquireInventoryAlertInterval(ctx context.Context, intervalSeconds int, payload queue.NotificationDispatchPayload) (bool, error) {
+func acquireInventoryAlertInterval(ctx context.Context, taskID string, intervalSeconds int, payload queue.NotificationDispatchPayload) (bool, error) {
 	alertType := format.ResolveInventoryAlertTypeKey(payload.Data)
 	if !isInventoryAlertType(alertType) {
 		return true, nil
 	}
 	intervalSeconds = settingsmessaging.NormalizeNotificationInventoryAlertInterval(intervalSeconds)
 	key := "notification:inventory_interval:" + alertType
-	return cache.SetNX(ctx, key, "1", time.Duration(intervalSeconds)*time.Second)
+	return cache.Claim(ctx, key, taskID, time.Duration(intervalSeconds)*time.Second)
 }
 
 // isPaymentOrderAlertType 判断是否为支付订单类告警
@@ -94,14 +102,14 @@ func isPaymentOrderAlertType(alertType string) bool {
 }
 
 // acquirePaymentOrderAlertInterval 获取支付订单告警发送间隔锁
-func acquirePaymentOrderAlertInterval(ctx context.Context, intervalSeconds int, payload queue.NotificationDispatchPayload) (bool, error) {
+func acquirePaymentOrderAlertInterval(ctx context.Context, taskID string, intervalSeconds int, payload queue.NotificationDispatchPayload) (bool, error) {
 	alertType := resolvePaymentOrderAlertTypeKey(payload.Data)
 	if !isPaymentOrderAlertType(alertType) {
 		return true, nil
 	}
 	intervalSeconds = settingsmessaging.NormalizeNotificationPaymentOrderAlertInterval(intervalSeconds)
 	key := "notification:payment_order_interval:" + alertType
-	return cache.SetNX(ctx, key, "1", time.Duration(intervalSeconds)*time.Second)
+	return cache.Claim(ctx, key, taskID, time.Duration(intervalSeconds)*time.Second)
 }
 
 // resolvePaymentOrderAlertTypeKey 解析支付订单告警类型键

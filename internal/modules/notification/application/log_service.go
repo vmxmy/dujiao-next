@@ -12,6 +12,8 @@ import (
 const (
 	notificationLogStatusSuccess = "success"
 	notificationLogStatusFailed  = "failed"
+	// notificationLogStatusFinalFailed 表示这条通知不会再重试，收件人没有收到。
+	notificationLogStatusFinalFailed = "final_failed"
 )
 
 // LogRecordInput 通知日志记录输入。
@@ -40,20 +42,20 @@ func NewLogService(repo contract.LogRepository) *LogService {
 	return &LogService{repo: repo}
 }
 
-// Record 记录通知发送日志
-func (s *LogService) Record(input LogRecordInput) error {
+// Record 记录通知发送日志并返回日志 ID
+func (s *LogService) Record(input LogRecordInput) (uint, error) {
 	if s == nil || s.repo == nil {
-		return nil
+		return 0, nil
 	}
 
 	channel := strings.ToLower(strings.TrimSpace(input.Channel))
 	recipient := strings.TrimSpace(input.Recipient)
 	if channel == "" || recipient == "" {
-		return nil
+		return 0, nil
 	}
 
 	status := strings.ToLower(strings.TrimSpace(input.Status))
-	if status != notificationLogStatusSuccess {
+	if status != notificationLogStatusSuccess && status != notificationLogStatusFinalFailed {
 		status = notificationLogStatusFailed
 	}
 
@@ -72,7 +74,18 @@ func (s *LogService) Record(input LogRecordInput) error {
 		VariablesJSON: cloneNotificationLogJSON(input.Variables),
 		CreatedAt:     time.Now(),
 	}
-	return s.repo.Create(item)
+	if err := s.repo.Create(item); err != nil {
+		return 0, err
+	}
+	return item.ID, nil
+}
+
+// UpdateResult 改写一条日志的发送结果
+func (s *LogService) UpdateResult(id uint, status, errorMessage string) error {
+	if s == nil || s.repo == nil {
+		return nil
+	}
+	return s.repo.UpdateResult(id, status, strings.TrimSpace(errorMessage))
 }
 
 // ListForAdmin 管理端查询通知日志
