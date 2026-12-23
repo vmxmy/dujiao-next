@@ -54,12 +54,23 @@ func TestWithdrawAvailableOnlyTouchesAvailableRows(t *testing.T) {
 		t.Fatalf("keyset page = %v err=%v", idsOf(page), err)
 	}
 
-	withdrawn, err := store.WithdrawAvailable([]uint{id("available"), id("reserved"), id("used"), id("already-deleted")}, now)
+	localNow := now.In(time.FixedZone("UTC-8", -8*60*60))
+	withdrawn, err := store.WithdrawAvailable([]uint{id("available"), id("reserved"), id("used"), id("already-deleted")}, localNow)
 	if err != nil {
 		t.Fatalf("withdraw: %v", err)
 	}
 	if !reflect.DeepEqual(withdrawn, []uint{id("available")}) {
 		t.Fatalf("withdrawn = %v, want only the available row", withdrawn)
+	}
+
+	// 下游增量同步用 UTC 游标比较 updated_at，SQLite 按文本比较，下架时间带本地偏移会被漏掉。
+	var changed int64
+	if err := db.Model(&cardsecretdomain.Secret{}).
+		Where("id = ? AND updated_at > ?", id("available"), now.Add(-time.Minute)).Count(&changed).Error; err != nil {
+		t.Fatalf("count changed: %v", err)
+	}
+	if changed != 1 {
+		t.Fatalf("withdrawn row must be visible to a UTC cursor, got %d", changed)
 	}
 
 	var rows []cardsecretdomain.Secret

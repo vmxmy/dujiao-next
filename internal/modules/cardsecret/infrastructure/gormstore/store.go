@@ -298,6 +298,7 @@ func (r *Store) WithdrawAvailable(ids []uint, at time.Time) ([]uint, error) {
 	if at.IsZero() {
 		at = time.Now()
 	}
+	at = at.UTC()
 	withdrawn := make([]uint, 0, len(ids))
 	for _, id := range ids {
 		result := r.db.Model(&cardsecretdomain.Secret{}).
