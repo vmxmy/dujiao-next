@@ -154,6 +154,14 @@ export interface AdminFulfillment {
   delivery_data?: Record<string, unknown>
 }
 
+/** 订单交付的成品号，只含打码内容。 */
+export interface AdminOrderAccount {
+  order_id: number
+  item_id: number
+  account_type: Record<string, string>
+  fields: { key: string; labels: Record<string, string>; value: string }[]
+}
+
 export interface AdminOrder {
   id: number
   order_no: string
@@ -185,6 +193,7 @@ export interface AdminOrder {
   updated_at: string
   items?: AdminOrderItem[]
   fulfillment?: AdminFulfillment
+  accounts?: AdminOrderAccount[]
   children?: AdminOrder[]
   payments?: AdminPayment[]
   user_display_name?: string
@@ -224,6 +233,8 @@ export interface AdminCardSecret {
   product_id: number
   sku_id: number
   batch_id?: number
+  /** account 表示成品号，只能在供货管理里处理 */
+  kind: '' | 'account'
   secret: string
   status: string
   order_id?: number

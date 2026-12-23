@@ -2,13 +2,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { supplyAPI, type SupplyBatch, type SupplyItem, type SupplyItemStatus, type SupplySpec, type SupplySupplier } from '@/api/supply'
+import { supplyAPI, type SupplyBatch, type SupplyDelistResult, type SupplyItem, type SupplyItemStatus, type SupplyPublishResult, type SupplySpec, type SupplySupplier } from '@/api/supply'
 import ListPagination from '@/components/ListPagination.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import SupplyEntryDialog from '@/components/admin/SupplyEntryDialog.vue'
 import SupplyItemDialog from '@/components/admin/SupplyItemDialog.vue'
 import SupplyReasonDialog from '@/components/admin/SupplyReasonDialog.vue'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -16,12 +17,13 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useListPage } from '@/composables/useListPage'
 import { useAdminAuthStore } from '@/stores/auth'
 import { formatDate, getLocalizedText } from '@/utils/format'
-import { notifySuccess } from '@/utils/notify'
+import { notifyError, notifySuccess } from '@/utils/notify'
 import { formatCurrentLocaleSkuSpec } from '@/utils/sku'
-import { maskedByKey, supplyStatusClass } from '@/utils/supply'
+import { maskedByKey, SUPPLY_SALE_STATUSES, supplyItemStatusClass, supplyItemStatusKey, supplyReasonText, supplyStatusClass } from '@/utils/supply'
 
 const ALL = '__all__'
 const DELIST_REQUESTED = 'delist_requested'
+const SALE_PREFIX = 'sale:'
 const STATUSES: SupplyItemStatus[] = ['pending', 'approved', 'rejected', 'withdrawn', 'delisted']
 
 const { t, locale } = useI18n()
@@ -36,16 +38,26 @@ const specs = ref<SupplySpec[]>([])
 
 const supplierParam = () => (filters.supplier === ALL ? undefined : Number(filters.supplier))
 
+/** 勾选的待上架成品号；只有升级前已通过的号需要手动上架。 */
+const selectedIds = ref<number[]>([])
+const publishing = ref(false)
+const toggleSelected = (id: number, value: boolean | 'indeterminate') => {
+  selectedIds.value = value === true ? [...selectedIds.value, id] : selectedIds.value.filter((entry) => entry !== id)
+}
+
 const itemList = useListPage<SupplyItem>({
   fetchFn: async (page) => {
+    const saleStatus = filters.status.startsWith(SALE_PREFIX) ? filters.status.slice(SALE_PREFIX.length) : undefined
     const response = await supplyAPI.items({
       page,
       page_size: 20,
       supplier_id: supplierParam(),
       batch_id: Number(filters.batchId) || undefined,
-      status: filters.status === ALL || filters.status === DELIST_REQUESTED ? undefined : filters.status,
+      status: filters.status === ALL || filters.status === DELIST_REQUESTED || saleStatus ? undefined : filters.status,
+      sale_status: saleStatus,
       delist_requested: filters.status === DELIST_REQUESTED || undefined,
     })
+    selectedIds.value = []
     return { items: (response.data.data as SupplyItem[]) ?? [], pagination: response.data.pagination }
   },
 })
@@ -69,7 +81,27 @@ const openBatch = (batch: SupplyBatch) => {
   switchView('items')
 }
 
-const selectedId = ref<number | null>(null)
+const unlistedIds = computed(() => items.value.filter((item) => item.sale_status === 'unlisted').map((item) => item.id))
+const toggleAll = (value: boolean | 'indeterminate') => {
+  selectedIds.value = value === true ? unlistedIds.value : []
+}
+const publishSelected = async () => {
+  publishing.value = true
+  try {
+    const result = (await supplyAPI.publishItems(selectedIds.value)).data.data as SupplyPublishResult
+    if (result.published > 0) notifySuccess(t('admin.supply.items.published', { count: result.published }))
+    if (result.failures.length > 0) {
+      notifyError(result.failures.map((failure) => `#${failure.id} ${failure.message}`).join('\n'))
+    }
+    itemList.refresh()
+  } catch {
+    // 请求层已提示错误，保留勾选
+  } finally {
+    publishing.value = false
+  }
+}
+
+const selectedId = ref<number | null>(Number(route.query.item_id) || null)
 const entryOpen = ref(false)
 const delistOpen = ref(false)
 const delistingBatch = ref<SupplyBatch | null>(null)
@@ -79,7 +111,8 @@ const askDelist = (batch: SupplyBatch) => {
 }
 const delistBatch = async (reason: string) => {
   const response = await supplyAPI.delistBatch(delistingBatch.value!.id, reason)
-  notifySuccess(t('admin.supply.batches.delisted', { count: response.data.data.delisted }))
+  const result = response.data.data as SupplyDelistResult
+  notifySuccess(t('admin.supply.delistResult', { ...result }))
   batchList.refresh()
 }
 
@@ -127,10 +160,12 @@ onMounted(async () => {
             <SelectContent>
               <SelectItem :value="ALL">{{ t('admin.supply.items.allStatuses') }}</SelectItem>
               <SelectItem v-for="status in STATUSES" :key="status" :value="status">{{ t(`admin.supply.statuses.${status}`) }}</SelectItem>
+              <SelectItem v-for="status in SUPPLY_SALE_STATUSES" :key="status" :value="SALE_PREFIX + status">{{ t(`admin.supply.saleStatuses.${status}`) }}</SelectItem>
               <SelectItem :value="DELIST_REQUESTED">{{ t('admin.supply.items.delistRequested') }}</SelectItem>
             </SelectContent>
           </Select>
           <Input v-model="filters.batchId" type="number" min="1" class="w-32" :placeholder="t('admin.supply.items.batchId')" @change="reload" />
+          <Button v-if="canManage && selectedIds.length > 0" size="sm" :disabled="publishing" @click="publishSelected">{{ t('admin.supply.items.publish', { count: selectedIds.length }) }}</Button>
         </template>
       </div>
 
@@ -139,6 +174,14 @@ onMounted(async () => {
           <Table class="min-w-[920px]">
             <TableHeader class="bg-muted/40 text-xs uppercase text-muted-foreground">
               <TableRow>
+                <TableHead v-if="canManage" class="w-10 px-4 py-3">
+                  <Checkbox
+                    v-if="unlistedIds.length > 0"
+                    :aria-label="t('admin.supply.items.selectUnlisted')"
+                    :model-value="selectedIds.length === unlistedIds.length"
+                    @update:model-value="toggleAll"
+                  />
+                </TableHead>
                 <TableHead class="px-4 py-3">ID</TableHead>
                 <TableHead class="px-4 py-3">{{ t('admin.supply.items.account') }}</TableHead>
                 <TableHead class="px-4 py-3">{{ t('admin.supply.spec') }}</TableHead>
@@ -151,12 +194,20 @@ onMounted(async () => {
             </TableHeader>
             <TableBody>
               <TableRow v-if="itemsLoading">
-                <TableCell :colspan="8" class="p-0"><TableSkeleton :columns="8" :rows="5" /></TableCell>
+                <TableCell :colspan="9" class="p-0"><TableSkeleton :columns="9" :rows="5" /></TableCell>
               </TableRow>
               <TableRow v-else-if="items.length === 0">
-                <TableCell :colspan="8" class="px-4 py-8 text-center text-muted-foreground">{{ t('admin.supply.items.empty') }}</TableCell>
+                <TableCell :colspan="9" class="px-4 py-8 text-center text-muted-foreground">{{ t('admin.supply.items.empty') }}</TableCell>
               </TableRow>
               <TableRow v-for="item in items" v-else :key="item.id">
+                <TableCell v-if="canManage" class="w-10 px-4 py-3">
+                  <Checkbox
+                    v-if="item.sale_status === 'unlisted'"
+                    :aria-label="`#${item.id}`"
+                    :model-value="selectedIds.includes(item.id)"
+                    @update:model-value="(value) => toggleSelected(item.id, value)"
+                  />
+                </TableCell>
                 <TableCell class="px-4 py-3 text-xs">#{{ item.id }}</TableCell>
                 <TableCell class="px-4 py-3 text-xs">
                   <span class="font-mono">{{ maskedByKey(item.masked_fields, 'login_account') }}</span>
@@ -169,8 +220,9 @@ onMounted(async () => {
                 </TableCell>
                 <TableCell class="px-4 py-3 text-sm tabular-nums">{{ item.supply_price }}</TableCell>
                 <TableCell class="px-4 py-3">
-                  <span class="inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs" :class="supplyStatusClass(item.status)">{{ t(`admin.supply.statuses.${item.status}`) }}</span>
-                  <p v-if="item.delist_requested_at" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ t('admin.supply.items.delistRequested') }}</p>
+                  <span class="inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs" :class="supplyItemStatusClass(item)">{{ t(supplyItemStatusKey(item)) }}</span>
+                  <p v-if="item.status === 'delisted' && item.status_reason" class="mt-1 max-w-56 break-words text-xs text-muted-foreground">{{ supplyReasonText(item.status_reason, t) }}</p>
+                  <p v-if="item.delist_requested_at && item.sale_status !== 'sold'" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ t('admin.supply.items.delistRequested') }}</p>
                 </TableCell>
                 <TableCell class="px-4 py-3 text-xs text-muted-foreground">{{ formatDate(item.created_at) }}</TableCell>
                 <TableCell class="px-4 py-3 text-right">

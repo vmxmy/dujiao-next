@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import { supplyAPI, type SupplyAccountType, type SupplySpec, type SupplySupplier } from '@/api/supply'
+import { supplyAPI, type SupplyAccountType, type SupplyDelistResult, type SupplySpec, type SupplySupplier } from '@/api/supply'
 import type { AdminProduct, AdminProductSKU } from '@/api/types'
 import ListPagination from '@/components/ListPagination.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
@@ -66,7 +66,7 @@ const askDisable = (supplier: SupplySupplier) => {
 }
 const disableSupplier = async (reason: string) => {
   const response = await supplyAPI.disableSupplier(disabling.value!.id, reason)
-  notifySuccess(t('admin.supply.suppliers.disabled', { count: response.data.data.delisted }))
+  notifySuccess(t('admin.supply.delistResult', { ...(response.data.data as SupplyDelistResult) }))
   refresh()
 }
 const enableSupplier = async (supplier: SupplySupplier) => {
@@ -79,7 +79,7 @@ const specs = ref<SupplySpec[]>([])
 const specsLoading = ref(true)
 const accountTypes = ref<SupplyAccountType[]>([])
 const specDialogOpen = ref(false)
-const specForm = reactive({ product_id: 0, sku_id: 0, account_type_code: '' })
+const specForm = reactive({ product_id: 0, sku_id: 0, account_type_code: '', delist_days: 7 })
 const products = ref<AdminProduct[]>([])
 const productKeyword = ref('')
 const skus = ref<AdminProductSKU[]>([])
@@ -101,7 +101,7 @@ const searchProducts = async () => {
 }
 
 const openSpec = async () => {
-  Object.assign(specForm, { product_id: 0, sku_id: 0, account_type_code: accountTypeCodes.value[0]?.code ?? '' })
+  Object.assign(specForm, { product_id: 0, sku_id: 0, account_type_code: accountTypeCodes.value[0]?.code ?? '', delist_days: 7 })
   skus.value = []
   productKeyword.value = ''
   specDialogOpen.value = true
@@ -119,7 +119,7 @@ const selectProduct = async (value: unknown) => {
 const saveSpec = async () => {
   saving.value = true
   try {
-    await supplyAPI.createSpec({ ...specForm, enabled: true })
+    await supplyAPI.createSpec({ ...specForm, delist_days: Number(specForm.delist_days), enabled: true })
     specDialogOpen.value = false
     notifySuccess()
     await loadSpecs()
@@ -130,9 +130,9 @@ const saveSpec = async () => {
   }
 }
 
-const toggleSpec = async (spec: SupplySpec, enabled: boolean) => {
+const updateSpec = async (spec: SupplySpec, change: { enabled?: boolean; delist_days?: number }) => {
   try {
-    await supplyAPI.updateSpec(spec.id, { account_type_code: spec.account_type_code, enabled })
+    await supplyAPI.updateSpec(spec.id, { account_type_code: spec.account_type_code, enabled: spec.enabled, ...change })
     notifySuccess()
   } finally {
     await loadSpecs()
@@ -223,15 +223,16 @@ onMounted(async () => {
             <TableRow>
               <TableHead class="px-4 py-3">{{ t('admin.supply.spec') }}</TableHead>
               <TableHead class="px-4 py-3">{{ t('admin.supply.specs.accountType') }}</TableHead>
+              <TableHead class="px-4 py-3">{{ t('admin.supply.specs.delistDays') }}</TableHead>
               <TableHead class="px-4 py-3 text-right">{{ t('admin.supply.specs.enabled') }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             <TableRow v-if="specsLoading">
-              <TableCell :colspan="3" class="p-0"><TableSkeleton :columns="3" :rows="2" /></TableCell>
+              <TableCell :colspan="4" class="p-0"><TableSkeleton :columns="4" :rows="2" /></TableCell>
             </TableRow>
             <TableRow v-else-if="specs.length === 0">
-              <TableCell :colspan="3" class="px-4 py-8 text-center text-muted-foreground">{{ t('admin.supply.specs.empty') }}</TableCell>
+              <TableCell :colspan="4" class="px-4 py-8 text-center text-muted-foreground">{{ t('admin.supply.specs.empty') }}</TableCell>
             </TableRow>
             <TableRow v-for="spec in specs" v-else :key="spec.id">
               <TableCell class="px-4 py-3 text-sm">
@@ -241,8 +242,19 @@ onMounted(async () => {
               <TableCell class="px-4 py-3 text-sm">
                 {{ spec.account_type ? `${getLocalizedText(spec.account_type.name)} v${spec.account_type.version}` : spec.account_type_code }}
               </TableCell>
+              <TableCell class="px-4 py-3">
+                <Input
+                  type="number"
+                  min="0"
+                  max="365"
+                  class="w-24"
+                  :aria-label="t('admin.supply.specs.delistDays')"
+                  :model-value="spec.delist_days"
+                  @change="(event: Event) => updateSpec(spec, { delist_days: Number((event.target as HTMLInputElement).value) })"
+                />
+              </TableCell>
               <TableCell class="px-4 py-3 text-right">
-                <Switch :model-value="spec.enabled" :aria-label="t('admin.supply.specs.enabled')" @update:model-value="(value: boolean) => toggleSpec(spec, value)" />
+                <Switch :model-value="spec.enabled" :aria-label="t('admin.supply.specs.enabled')" @update:model-value="(value: boolean) => updateSpec(spec, { enabled: value })" />
               </TableCell>
             </TableRow>
           </TableBody>
@@ -314,6 +326,11 @@ onMounted(async () => {
                 <SelectItem v-for="accountType in accountTypeCodes" :key="accountType.code" :value="accountType.code">{{ getLocalizedText(accountType.name) }}</SelectItem>
               </SelectContent>
             </Select>
+          </div>
+          <div>
+            <label for="spec-delist-days" class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('admin.supply.specs.delistDays') }}</label>
+            <Input id="spec-delist-days" v-model="specForm.delist_days" type="number" min="0" max="365" required />
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.supply.specs.delistDaysHint') }}</p>
           </div>
           <div class="flex justify-end gap-2">
             <Button type="button" variant="outline" @click="specDialogOpen = false">{{ t('admin.common.cancel') }}</Button>

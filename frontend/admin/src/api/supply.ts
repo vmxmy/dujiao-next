@@ -43,11 +43,15 @@ export interface SupplySpec extends SupplyProductLabel {
   sku_id: number
   account_type_code: string
   enabled: boolean
+  delist_days: number
   available: boolean
   account_type: SupplyAccountType | null
 }
 
 export type SupplyItemStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'delisted'
+
+/** 只有已通过的号才有售卖状态，由卡密库存推导。 */
+export type SupplySaleStatus = 'unlisted' | 'on_sale' | 'reserved' | 'pending_delist' | 'sold'
 
 export interface SupplyBatch extends SupplyProductLabel {
   id: number
@@ -66,6 +70,8 @@ export interface SupplyItem extends SupplyProductLabel {
   supplier_name: string
   is_self: boolean
   status: SupplyItemStatus
+  sale_status: SupplySaleStatus | ''
+  purged_at: string | null
   revision: number
   masked_fields: Record<string, string>
   supply_price: string
@@ -89,6 +95,17 @@ export interface SupplyItemDetail extends SupplyItem {
   account_type: SupplyAccountType
   required_checks: string[]
   history: SupplyHistoryEntry[]
+}
+
+/** pending 是仍被订单占用、记为待下架的数量。 */
+export interface SupplyDelistResult {
+  delisted: number
+  pending: number
+}
+
+export interface SupplyPublishResult {
+  published: number
+  failures: { id: number; message: string }[]
 }
 
 export interface SupplyRowError {
@@ -134,9 +151,9 @@ export const supplyAPI = {
   disableSupplier: (id: number, reason: string) => api.post(`/admin/supply/suppliers/${id}/disable`, { reason }),
   enableSupplier: (id: number) => api.post(`/admin/supply/suppliers/${id}/enable`),
   specs: () => api.get('/admin/supply/specs'),
-  createSpec: (data: { product_id: number; sku_id: number; account_type_code: string; enabled: boolean }) =>
+  createSpec: (data: { product_id: number; sku_id: number; account_type_code: string; enabled: boolean; delist_days: number }) =>
     api.post('/admin/supply/specs', data),
-  updateSpec: (id: number, data: { account_type_code: string; enabled: boolean }) => api.put(`/admin/supply/specs/${id}`, data),
+  updateSpec: (id: number, data: { account_type_code: string; enabled: boolean; delist_days?: number }) => api.put(`/admin/supply/specs/${id}`, data),
   importTemplate: (specId: number) => api.get(`/admin/supply/specs/${specId}/import-template`, { blob: true }),
   batches: (params?: Record<string, unknown>) => api.get('/admin/supply/batches', { params }),
   submitSelfBatch: (data: { spec_id: number; source_declared: boolean; items: SupplyItemInput[] }) =>
@@ -150,6 +167,7 @@ export const supplyAPI = {
   },
   delistBatch: (id: number, reason: string) => api.post(`/admin/supply/batches/${id}/delist`, { reason }),
   items: (params?: Record<string, unknown>) => api.get('/admin/supply/items', { params }),
+  publishItems: (ids: number[]) => api.post('/admin/supply/items/publish', { ids }),
   item: (id: number) => api.get(`/admin/supply/items/${id}`),
   updateSelfItem: (id: number, data: SupplyItemInput & { revision: number }) => api.put(`/admin/supply/items/${id}`, data),
   withdrawSelfItem: (id: number) => api.post(`/admin/supply/items/${id}/withdraw`),
