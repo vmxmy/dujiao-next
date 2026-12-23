@@ -262,6 +262,10 @@ func (s *Service) itemViews(items []supplydomain.Item) ([]ItemView, error) {
 	if err != nil {
 		return nil, err
 	}
+	deliveries, err := s.deliveriesByItem(items)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]ItemView, 0, len(items))
 	for _, item := range items {
 		views = append(views, ItemView{
@@ -270,8 +274,71 @@ func (s *Service) itemViews(items []supplydomain.Item) ([]ItemView, error) {
 			PaymentProofID: item.PaymentProofID, StatusReason: item.StatusReason,
 			DelistRequestedAt: item.DelistRequestedAt, DelistRequestReason: item.DelistRequestReason,
 			DelistDismissReason: item.DelistDismissReason, PurgedAt: item.PurgedAt, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
-			ProductLabel: labels.label(item.ProductID, item.SKUID),
+			DeliveryStatus: supplierDeliveryStatus(deliveries[item.ID]),
+			ProductLabel:   labels.label(item.ProductID, item.SKUID),
 		})
 	}
 	return views, nil
+}
+
+func (s *Service) deliveriesByItem(items []supplydomain.Item) (map[uint]supplydomain.Delivery, error) {
+	ids := make([]uint, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.ID)
+	}
+	rows, err := s.store.DeliveriesByItemIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	byItem := make(map[uint]supplydomain.Delivery, len(rows))
+	for _, row := range rows {
+		byItem[row.ItemID] = row
+	}
+	return byItem, nil
+}
+
+func supplierDeliveryStatus(delivery supplydomain.Delivery) string {
+	if delivery.RefundKind == supplydomain.RefundKindGoodwill {
+		return supplydomain.DeliveryStatusActive
+	}
+	return delivery.Status
+}
+
+// ItemSummaries 返回一组成品号的打码摘要，供售后与结算页面引用。
+func (s *Service) ItemSummaries(itemIDs []uint) (map[uint]supplycontract.ItemSummary, error) {
+	items, err := s.store.ItemsByIDs(unique(itemIDs))
+	if err != nil {
+		return nil, err
+	}
+	productIDs := make([]uint, 0, len(items))
+	skuIDs := make([]uint, 0, len(items))
+	supplierIDs := make([]uint, 0, len(items))
+	for _, item := range items {
+		productIDs = append(productIDs, item.ProductID)
+		skuIDs = append(skuIDs, item.SKUID)
+		supplierIDs = append(supplierIDs, item.SupplierID)
+	}
+	labels, err := s.loadLabels(productIDs, skuIDs)
+	if err != nil {
+		return nil, err
+	}
+	suppliers, err := s.suppliersByID(supplierIDs)
+	if err != nil {
+		return nil, err
+	}
+	types, err := s.accountTypesOf(items)
+	if err != nil {
+		return nil, err
+	}
+	summaries := make(map[uint]supplycontract.ItemSummary, len(items))
+	for _, item := range items {
+		accountType := types[item.AccountTypeID]
+		label := labels.label(item.ProductID, item.SKUID)
+		summaries[item.ID] = supplycontract.ItemSummary{
+			ItemID: item.ID, SupplierID: item.SupplierID, SupplierName: suppliers[item.SupplierID].Name, AccountType: accountType.Name,
+			LoginAccount: item.MaskedFields[accountType.KeyByRole(supplydomain.FieldRoleLoginAccount)],
+			ProductID:    item.ProductID, SKUID: item.SKUID, ProductTitle: label.ProductTitle, SKUSpecValues: label.SKUSpecValues,
+		}
+	}
+	return summaries, nil
 }

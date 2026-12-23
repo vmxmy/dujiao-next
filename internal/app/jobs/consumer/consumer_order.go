@@ -154,7 +154,9 @@ func (c *Consumer) handleOrderStatusEmail(ctx context.Context, task *asynq.Task)
 		IsGuest:      order.UserID == 0,
 		MailBrand:    emailBrand,
 	}
-	if fulfillmentdomain.ShouldAttachFulfillmentPayload(payloadText) {
+	if status == constants.OrderEmailAccountReplaced {
+		input.AccountOrderURL = orderPageURL(emailBrand.SiteURL, order)
+	} else if fulfillmentdomain.ShouldAttachFulfillmentPayload(payloadText) {
 		// 交付内容过大，正文不放交付内容，以附件形式发送
 		input.AttachmentName = fmt.Sprintf("order_%s_delivery.txt", order.OrderNo)
 		input.AttachmentContent = payloadText
@@ -343,6 +345,10 @@ func (c *Consumer) handleOrderAutoFulfill(_ context.Context, task *asynq.Task) e
 			return nil
 		case errors.Is(err, orderapp.ErrOrderStatusInvalid):
 			logger.Debugw("worker_order_auto_fulfill_skip_invalid_status", "order_id", payload.OrderID)
+			return nil
+		case errors.Is(err, fulfillmentapp.ErrSubstituteOutOfStock):
+			// 已登记为待处理并告警，由后台补货后重新交付或退款，不再自动重试。
+			logger.Warnw("worker_order_auto_fulfill_held", "order_id", payload.OrderID)
 			return nil
 		case errors.Is(err, orderapp.ErrOrderNotFound):
 			logger.Debugw("worker_order_auto_fulfill_skip_order_not_found", "order_id", payload.OrderID)

@@ -3,6 +3,8 @@ package ginutil
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/dujiao-next/internal/i18n"
@@ -40,6 +42,13 @@ func RespondError(c *gin.Context, code int, key string, err error) {
 		)
 	}
 	response.Error(c, appErr.Code, appErr.Message)
+}
+
+// RespondTooManyRequests 返回 429 与 Retry-After；key 对应的文案须含一个秒数占位符。
+func RespondTooManyRequests(c *gin.Context, key string, retryAfterSeconds int) {
+	c.Header("Retry-After", strconv.Itoa(retryAfterSeconds))
+	msg := i18n.Sprintf(i18n.ResolveLocale(c), key, retryAfterSeconds)
+	response.ErrorWithHTTPStatus(c, http.StatusTooManyRequests, response.CodeTooManyRequests, msg)
 }
 
 // RespondBindError 处理 ShouldBindJSON 等绑定错误，返回具体的字段校验提示。

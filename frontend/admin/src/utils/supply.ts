@@ -1,3 +1,5 @@
+import type { AfterSaleStatus } from '@/api/accountAfterSale'
+import type { PayableStatus } from '@/api/supplierSettlement'
 import type { SupplyField, SupplyItem, SupplyItemInput, SupplyItemStatus, SupplySaleStatus } from '@/api/supply'
 
 export const PROOF_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
@@ -21,6 +23,22 @@ const SALE_STATUS_CLASSES: Record<SupplySaleStatus, string> = {
   pending_delist: STATUS_CLASSES.pending,
   sold: STATUS_CLASSES.delisted,
 }
+
+const AFTER_SALE_STATUS_CLASSES: Record<AfterSaleStatus, string> = {
+  open: STATUS_CLASSES.pending,
+  replaced: STATUS_CLASSES.approved,
+  refunded: STATUS_CLASSES.approved,
+  rejected: STATUS_CLASSES.delisted,
+}
+export const afterSaleStatusClass = (status: AfterSaleStatus) => AFTER_SALE_STATUS_CLASSES[status]
+
+const PAYABLE_STATUS_CLASSES: Record<PayableStatus, string> = {
+  unpaid: STATUS_CLASSES.pending,
+  paid: STATUS_CLASSES.approved,
+  voided: STATUS_CLASSES.delisted,
+  owed: STATUS_CLASSES.rejected,
+}
+export const payableStatusClass = (status: PayableStatus) => PAYABLE_STATUS_CLASSES[status]
 
 type StatusSource = Pick<SupplyItem, 'status' | 'sale_status'>
 

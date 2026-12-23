@@ -225,6 +225,8 @@ func (h *AdminRefundHandler) AdminRefundOrderToWallet(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.order_not_found", nil)
 		case errors.Is(err, ErrOrderStatusInvalid):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_status_invalid", nil)
+		case errors.Is(err, ErrAccountAfterSaleRequired):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.account_after_sale_required", nil)
 		case errors.Is(err, ErrOrderRefundExpired):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_refund_expired", nil)
 		case errors.Is(err, ErrWalletInvalidAmount), errors.Is(err, ErrWalletRefundExceeded), errors.Is(err, ErrWalletNotSupportedForGuest):
@@ -275,6 +277,8 @@ func (h *AdminRefundHandler) AdminManualRefundOrder(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.order_not_found", nil)
 		case errors.Is(err, ErrOrderStatusInvalid):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_status_invalid", nil)
+		case errors.Is(err, ErrAccountAfterSaleRequired):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.account_after_sale_required", nil)
 		case errors.Is(err, ErrOrderRefundExpired):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_refund_expired", nil)
 		case errors.Is(err, ErrWalletInvalidAmount), errors.Is(err, ErrWalletRefundExceeded):

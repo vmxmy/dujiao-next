@@ -5,6 +5,7 @@ import { guestOrderAPI } from '../api'
 import { debounceAsync } from '../utils/debounce'
 import { clearGuestOrderAuth, loadGuestOrderAuth, saveGuestOrderAuth } from '../utils/guestOrderAuth'
 import { resolveGuestOrderDetailViewState } from '../utils/guestOrderDetailState'
+import { toast } from './useToast'
 import { useOrderDisplayHelpers } from './useOrderDisplayHelpers'
 
 /**
@@ -41,7 +42,9 @@ export function useGuestOrderDetail() {
       a.download = `fulfillment-${orderNo}.txt`
       a.click()
       URL.revokeObjectURL(url)
-    } catch {} finally {
+    } catch (error: any) {
+      toast.error(error?.message || t('common.api.requestFailed'))
+    } finally {
       fulfillmentDownloading.value = false
     }
   }
@@ -72,9 +75,9 @@ export function useGuestOrderDetail() {
       })
       order.value = response.data.data
       authError.value = ''
-    } catch (error) {
+    } catch (error: any) {
       order.value = null
-      authError.value = t('guestOrderDetail.authInvalid')
+      authError.value = error?.status === 429 ? error.message : t('guestOrderDetail.authInvalid')
     } finally {
       loading.value = false
     }

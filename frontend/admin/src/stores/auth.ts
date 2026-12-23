@@ -73,7 +73,14 @@ function matchObject(requiredObject: string, grantedObject: string): boolean {
 }
 
 /** 必须单独授权的操作，通配策略不算；与后端 internal/authz/service.go 的 explicitOnlyPolicies 保持一致。 */
-const EXPLICIT_ONLY_PERMISSIONS = ['POST:/admin/supply/items/:id/reveal', 'GET:/admin/supply/payment-proofs/:id']
+const EXPLICIT_ONLY_PERMISSIONS = [
+  'POST:/admin/supply/items/:id/reveal',
+  'GET:/admin/supply/payment-proofs/:id',
+  'GET:/admin/account-after-sales/:id/screenshots/:screenshot_id',
+  'POST:/admin/supplier-settlements/payments',
+  'POST:/admin/supplier-settlements/payments/:id/reverse',
+  'POST:/admin/supply/items/:id/revoke-violation',
+]
 
 /** 判断一组已授予的权限是否覆盖某个操作。 */
 export function isPermissionGranted(permissions: string[], permission: string): boolean {

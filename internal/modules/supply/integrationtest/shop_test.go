@@ -16,6 +16,7 @@ import (
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 	orderapp "github.com/dujiao-next/internal/modules/order/application"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
+	"github.com/dujiao-next/internal/modules/order/infrastructure/guestguard"
 	paymentapp "github.com/dujiao-next/internal/modules/payment/application"
 	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
@@ -42,7 +43,7 @@ func useInMemoryOrderQueue(c *container.Container) {
 		AffiliateService: c.AffiliateService, MemberLevelService: c.MemberLevelService,
 		ResellerPricingResolver: c.ResellerPricingResolver, ResellerAccounting: c.ResellerAccountingLedger,
 		RiskControlService: c.OrderRiskControlService, ProductMappingService: c.ProductMappingService,
-		AccountSKUs: c.SupplyStore, ExpireMinutes: 15,
+		AccountSKUs: c.SupplyStore, GuestAccessGuard: guestguard.New(), ExpireMinutes: 15,
 	})
 }
 
@@ -182,4 +183,13 @@ func (f *fixture) card(t *testing.T, item map[string]any) cardsecretdomain.Secre
 	var card cardsecretdomain.Secret
 	require.NoError(t, f.db.Where("secret = ?", fmt.Sprintf("account-item:%.0f", item["id"])).First(&card).Error)
 	return card
+}
+
+func (f *fixture) orderOf(t *testing.T, childID uint) *orderdomain.Order {
+	t.Helper()
+	child, err := f.c.OrderStore.GetByID(childID)
+	require.NoError(t, err)
+	parent, err := f.c.OrderStore.GetByID(*child.ParentID)
+	require.NoError(t, err)
+	return parent
 }

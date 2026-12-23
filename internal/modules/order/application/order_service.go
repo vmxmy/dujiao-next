@@ -52,6 +52,7 @@ type OrderService struct {
 	riskControlSvc          orderriskcontract.Controller
 	productMappingService   upstreamStockEnsurer
 	accountSKUs             AccountSKUReader
+	guestGuard              ordercontract.GuestAccessGuard
 	expireMinutes           int
 }
 
@@ -104,6 +105,7 @@ type OrderServiceOptions struct {
 	RiskControlService      orderriskcontract.Controller
 	ProductMappingService   upstreamStockEnsurer
 	AccountSKUs             AccountSKUReader
+	GuestAccessGuard        ordercontract.GuestAccessGuard
 	ExpireMinutes           int
 }
 
@@ -137,6 +139,7 @@ func NewOrderService(opts OrderServiceOptions) *OrderService {
 		riskControlSvc:          opts.RiskControlService,
 		productMappingService:   opts.ProductMappingService,
 		accountSKUs:             opts.AccountSKUs,
+		guestGuard:              opts.GuestAccessGuard,
 		expireMinutes:           opts.ExpireMinutes,
 	}
 }

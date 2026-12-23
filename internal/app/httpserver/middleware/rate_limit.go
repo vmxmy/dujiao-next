@@ -13,6 +13,7 @@ import (
 
 	"github.com/dujiao-next/internal/i18n"
 	"github.com/dujiao-next/internal/logger"
+	orderriskcontract "github.com/dujiao-next/internal/modules/orderrisk/contract"
 	"github.com/dujiao-next/internal/platform/http/response"
 
 	"github.com/gin-gonic/gin"
@@ -238,6 +239,11 @@ func isChannelAPIRequest(c *gin.Context) bool {
 // KeyByIP 使用 IP 作为限流 key
 func KeyByIP(c *gin.Context) string {
 	return c.ClientIP()
+}
+
+// KeyByClientNetwork 按来源网络计数：IPv6 按 /64 归并，否则同一用户可以在自己的网段里不断换地址绕过限流。
+func KeyByClientNetwork(c *gin.Context) string {
+	return orderriskcontract.NormalizeRiskIP(c.ClientIP())
 }
 
 // KeyByUserIDAndIP isolates authenticated mutation limits by both account and

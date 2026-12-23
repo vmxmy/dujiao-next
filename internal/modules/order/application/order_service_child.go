@@ -233,6 +233,9 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 		case constants.OrderStatusPartiallyRefunded, constants.OrderStatusRefunded:
 			now := time.Now()
 			err = s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
+				if err := lockWithoutDeliveredAccounts(tx, order.ID); err != nil {
+					return err
+				}
 				orderStore := tx.Orders()
 				updates := map[string]interface{}{"updated_at": now}
 				if err := orderStore.UpdateStatus(order.ID, target, updates); err != nil {
@@ -257,6 +260,9 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 			if err != nil {
 				if errors.Is(err, ErrOrderStatusInvalid) {
 					return nil, ErrOrderStatusInvalid
+				}
+				if errors.Is(err, ErrAccountAfterSaleRequired) {
+					return nil, ErrAccountAfterSaleRequired
 				}
 				return nil, ErrOrderUpdateFailed
 			}
@@ -304,6 +310,11 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 		})
 	} else {
 		err = s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
+			if target == constants.OrderStatusRefunded || target == constants.OrderStatusPartiallyRefunded {
+				if err := lockWithoutDeliveredAccounts(tx, order.ID); err != nil {
+					return err
+				}
+			}
 			if err := tx.Orders().UpdateStatus(order.ID, target, updates); err != nil {
 				return err
 			}
@@ -312,6 +323,9 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 			}
 			return ReleaseRefundedAccounts(tx, order.ID, now)
 		})
+	}
+	if errors.Is(err, ErrAccountAfterSaleRequired) {
+		return nil, ErrAccountAfterSaleRequired
 	}
 	if err != nil {
 		return nil, ErrOrderUpdateFailed

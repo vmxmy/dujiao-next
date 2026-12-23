@@ -72,7 +72,7 @@ func (tx transaction) CardSecrets() cardsecretcontract.Repository {
 	return cardsecretgormstore.New(tx.db)
 }
 
-func (tx transaction) AccountItems() supplycontract.OrderItemStore {
+func (tx transaction) AccountItems() supplycontract.Store {
 	return supplygormstore.New(tx.db)
 }
 

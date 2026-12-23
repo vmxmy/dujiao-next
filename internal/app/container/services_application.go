@@ -23,6 +23,7 @@ import (
 	memberlevelapp "github.com/dujiao-next/internal/modules/memberlevel/application"
 	orderapp "github.com/dujiao-next/internal/modules/order/application"
 	orderrefund "github.com/dujiao-next/internal/modules/order/application/refund"
+	"github.com/dujiao-next/internal/modules/order/infrastructure/guestguard"
 	orderqueue "github.com/dujiao-next/internal/modules/order/infrastructure/queueadapter"
 	orderriskapp "github.com/dujiao-next/internal/modules/orderrisk/application"
 	orderrisklimiter "github.com/dujiao-next/internal/modules/orderrisk/infrastructure/redislimiter"
@@ -122,6 +123,7 @@ func (c *Container) initApplicationServices() {
 		ResellerAccounting:      c.ResellerAccountingLedger,
 		RiskControlService:      c.OrderRiskControlService,
 		AccountSKUs:             c.SupplyStore,
+		GuestAccessGuard:        guestguard.New(),
 		ExpireMinutes:           c.Config.Order.PaymentExpireMinutes,
 	})
 	c.FulfillmentService = fulfillmentapp.New(fulfillmentapp.Options{

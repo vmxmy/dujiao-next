@@ -179,7 +179,7 @@ func respondCartItemUpdateError(c *gin.Context, err error) {
 	case errors.Is(err, cartcontract.ErrProductUnavailable):
 		ginutil.RespondError(c, response.CodeBadRequest, "error.product_not_available", nil)
 	case errors.Is(err, cartcontract.ErrManualStockInsufficient):
-		ginutil.RespondError(c, response.CodeBadRequest, "error.manual_stock_insufficient", nil)
+		ginutil.RespondError(c, response.CodeBadRequest, "error.out_of_stock", nil)
 	case errors.Is(err, cartcontract.ErrFulfillmentInvalid):
 		ginutil.RespondError(c, response.CodeBadRequest, "error.fulfillment_invalid", nil)
 	default:

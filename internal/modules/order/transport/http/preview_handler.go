@@ -9,7 +9,6 @@ import (
 
 	"github.com/dujiao-next/internal/i18n"
 	captchahttp "github.com/dujiao-next/internal/modules/captcha/transport/http"
-	cardsecretapp "github.com/dujiao-next/internal/modules/cardsecret/application"
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 	"github.com/dujiao-next/internal/modules/catalog/product/manualform"
 	couponcontract "github.com/dujiao-next/internal/modules/coupon/contract"
@@ -33,17 +32,18 @@ var (
 	ErrInvalidEmail              = errors.New("invalid email")
 	ErrProductPurchaseNotAllowed = errors.New("product purchase not allowed")
 	ErrGuestCouponNotAllowed     = errors.New("guest coupon not allowed")
-	ErrManualStockInsufficient   = errors.New("manual stock insufficient")
-	ErrOrderCurrencyMismatch     = errors.New("order currency mismatch")
-	ErrProductNotAvailable       = errors.New("product not available")
-	ErrResellerCouponNotAllowed  = errors.New("reseller coupon not allowed")
-	ErrQueueUnavailable          = errors.New("queue unavailable")
-	ErrRiskIPBlacklisted         = errors.New("risk: ip blacklisted")
-	ErrRiskClientIPUnavailable   = errors.New("risk: client ip unavailable")
-	ErrRiskTooManyPendingOrders  = errors.New("risk: too many pending orders")
-	ErrRiskProductQuantityLimit  = errors.New("risk: product quantity limit")
-	ErrRiskPendingProductLimit   = errors.New("risk: pending product quantity limit")
-	ErrRiskOrderRateLimited      = errors.New("risk: order rate limited")
+	// ErrOutOfStock 涵盖人工、自动发货与上游库存不足；前台只提示库存不足，不区分来源也不给出数量。
+	ErrOutOfStock               = errors.New("out of stock")
+	ErrOrderCurrencyMismatch    = errors.New("order currency mismatch")
+	ErrProductNotAvailable      = errors.New("product not available")
+	ErrResellerCouponNotAllowed = errors.New("reseller coupon not allowed")
+	ErrQueueUnavailable         = errors.New("queue unavailable")
+	ErrRiskIPBlacklisted        = errors.New("risk: ip blacklisted")
+	ErrRiskClientIPUnavailable  = errors.New("risk: client ip unavailable")
+	ErrRiskTooManyPendingOrders = errors.New("risk: too many pending orders")
+	ErrRiskProductQuantityLimit = errors.New("risk: product quantity limit")
+	ErrRiskPendingProductLimit  = errors.New("risk: pending product quantity limit")
+	ErrRiskOrderRateLimited     = errors.New("risk: order rate limited")
 )
 
 type riskRateLimitedError struct {
@@ -340,8 +340,7 @@ var userOrderCommonErrorRules = []mappedError{
 	{target: ErrProductPurchaseNotAllowed, code: response.CodeBadRequest, key: "error.product_purchase_not_allowed"},
 	{target: productdomain.ErrMaxPurchaseExceeded, code: response.CodeBadRequest, key: "error.product_max_purchase_exceeded"},
 	{target: productdomain.ErrMinPurchaseNotMet, code: response.CodeBadRequest, key: "error.product_min_purchase_not_met"},
-	{target: ErrManualStockInsufficient, code: response.CodeBadRequest, key: "error.manual_stock_insufficient"},
-	{target: cardsecretapp.ErrInsufficient, code: response.CodeBadRequest, key: "error.card_secret_insufficient"},
+	{target: ErrOutOfStock, code: response.CodeBadRequest, key: "error.out_of_stock"},
 	{target: ErrOrderCurrencyMismatch, code: response.CodeBadRequest, key: "error.order_currency_mismatch"},
 	{target: productcontract.ErrProductPriceInvalid, code: response.CodeBadRequest, key: "error.product_price_invalid"},
 	{target: ErrProductNotAvailable, code: response.CodeBadRequest, key: "error.product_not_available"},
@@ -389,8 +388,7 @@ var guestOrderCommonErrorRules = []mappedError{
 	{target: ErrGuestCouponNotAllowed, code: response.CodeBadRequest, key: "error.guest_coupon_not_allowed"},
 	{target: productdomain.ErrPurchaseQuantityInvalid, code: response.CodeBadRequest, key: "error.order_item_invalid"},
 	{target: ErrInvalidOrderAmount, code: response.CodeBadRequest, key: "error.order_amount_invalid"},
-	{target: ErrManualStockInsufficient, code: response.CodeBadRequest, key: "error.manual_stock_insufficient"},
-	{target: cardsecretapp.ErrInsufficient, code: response.CodeBadRequest, key: "error.card_secret_insufficient"},
+	{target: ErrOutOfStock, code: response.CodeBadRequest, key: "error.out_of_stock"},
 	{target: ErrOrderCurrencyMismatch, code: response.CodeBadRequest, key: "error.order_currency_mismatch"},
 	{target: productcontract.ErrProductPriceInvalid, code: response.CodeBadRequest, key: "error.product_price_invalid"},
 	{target: ErrProductNotAvailable, code: response.CodeBadRequest, key: "error.product_not_available"},

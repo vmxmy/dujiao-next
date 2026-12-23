@@ -29,6 +29,8 @@ var (
 	ErrOrderStatusInvalid    = errors.New("order status invalid")
 	ErrGuestOrderNotFound    = errors.New("guest order not found")
 	ErrOrderCancelNotAllowed = errors.New("order cancel not allowed")
+	// ErrAccountAfterSaleRequired 表示订单含已交付的成品号，须在成品号售后中逐号退款。
+	ErrAccountAfterSaleRequired = errors.New("account after-sale required")
 )
 
 // OrderListFilter 管理端订单列表过滤。
@@ -88,7 +90,8 @@ type AccountingPolicy interface {
 
 // MaskedAccountReader 读取已交付成品号的打码内容。
 type MaskedAccountReader interface {
-	MaskedAccounts(cardSecretIDs []uint) ([]supplycontract.MaskedAccount, error)
+	MaskedAccounts(orderID uint) ([]supplycontract.MaskedAccount, error)
+	HeldOrders(orderIDs []uint) ([]supplycontract.HeldOrder, error)
 }
 
 // AdminHandler 处理后台订单 HTTP。
@@ -154,6 +157,8 @@ type AdminOrderDetail struct {
 	RefundReversesCost bool `json:"refund_reverses_cost"`
 	// Accounts 是交付的成品号，只含打码内容；查看原文走供货模块的留痕接口。
 	Accounts []AdminOrderAccount `json:"accounts,omitempty"`
+	// HeldOrders 是交付被扣住、等待后台处理的（子）订单。
+	HeldOrders []supplycontract.HeldOrder `json:"held_orders,omitempty"`
 }
 
 // AdminOrderAccount 标明成品号属于哪个（子）订单。
@@ -385,6 +390,16 @@ func (h *AdminHandler) AdminGetOrder(c *gin.Context) {
 		return
 	}
 
+	heldIDs := []uint{order.ID}
+	for _, child := range order.Children {
+		heldIDs = append(heldIDs, child.ID)
+	}
+	held, err := h.accounts.HeldOrders(heldIDs)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		return
+	}
+
 	order.TruncateFulfillmentPayload()
 	response.Success(c, AdminOrderDetail{
 		Order:           *order,
@@ -396,6 +411,7 @@ func (h *AdminHandler) AdminGetOrder(c *gin.Context) {
 
 		RefundReversesCost: h.accounting.RefundReversesCost(),
 		Accounts:           accounts,
+		HeldOrders:         held,
 	})
 }
 
@@ -405,7 +421,7 @@ func (h *AdminHandler) deliveredAccounts(order *orderdomain.Order) ([]AdminOrder
 		if delivered.Fulfillment == nil || len(delivered.Fulfillment.AccountRefs) == 0 {
 			continue
 		}
-		accounts, err := h.accounts.MaskedAccounts(delivered.Fulfillment.AccountRefs)
+		accounts, err := h.accounts.MaskedAccounts(delivered.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -480,6 +496,8 @@ func (h *AdminHandler) AdminUpdateOrderStatus(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.order_not_found", nil)
 		case errors.Is(err, ErrOrderStatusInvalid):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_status_invalid", nil)
+		case errors.Is(err, ErrAccountAfterSaleRequired):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.account_after_sale_required", nil)
 		default:
 			ginutil.RespondError(c, response.CodeInternal, "error.order_update_failed", err)
 		}

@@ -14,6 +14,8 @@ import {
   FolderTree,
   Boxes,
   KeyRound,
+  Landmark,
+  LifeBuoy,
   Download,
   ListOrdered,
   WalletCards,
@@ -188,6 +190,12 @@ const navGroups = computed<NavGroup[]>(() => {
           permission: 'GET:/admin/supply/items',
         },
         {
+          label: t('admin.navItems.supplierSettlements'),
+          to: '/supplier-settlements',
+          icon: Landmark,
+          permission: 'GET:/admin/supplier-settlements/balances',
+        },
+        {
           label: t('admin.navItems.credentialAccessLogs'),
           to: '/credential-access-logs',
           icon: History,
@@ -211,6 +219,12 @@ const navGroups = computed<NavGroup[]>(() => {
           to: '/order-risk-control',
           icon: ShieldCheck,
           permission: 'GET:/admin/settings',
+        },
+        {
+          label: t('admin.navItems.accountAfterSales'),
+          to: '/account-after-sales',
+          icon: LifeBuoy,
+          permission: 'GET:/admin/account-after-sales',
         },
         {
           label: t('admin.navItems.orderRefunds'),

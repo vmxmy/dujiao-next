@@ -53,6 +53,26 @@ export type SupplyItemStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn'
 /** 只有已通过的号才有售卖状态，由卡密库存推导。 */
 export type SupplySaleStatus = 'unlisted' | 'on_sale' | 'reserved' | 'pending_delist' | 'sold'
 
+export const VIOLATION_KINDS = ['stolen_account', 'stolen_payment', 'fake_proof'] as const
+export type ViolationKind = (typeof VIOLATION_KINDS)[number]
+
+export interface SupplyViolation {
+  kind: ViolationKind
+  reason: string
+  basis: string
+  admin_id: number
+  created_at: string
+  revoked_by: number | null
+  revoked_at: string | null
+  revoke_reason: string
+}
+
+export interface SupplyViolationInput {
+  kind: ViolationKind
+  reason: string
+  basis: string
+}
+
 export interface SupplyBatch extends SupplyProductLabel {
   id: number
   supplier_id: number
@@ -71,6 +91,9 @@ export interface SupplyItem extends SupplyProductLabel {
   is_self: boolean
   status: SupplyItemStatus
   sale_status: SupplySaleStatus | ''
+  delivery_status: '' | 'active' | 'replaced' | 'refunded'
+  refund_kind: '' | 'warranty' | 'goodwill' | 'prior'
+  violation: SupplyViolation | null
   purged_at: string | null
   revision: number
   masked_fields: Record<string, string>
@@ -95,12 +118,20 @@ export interface SupplyItemDetail extends SupplyItem {
   account_type: SupplyAccountType
   required_checks: string[]
   history: SupplyHistoryEntry[]
+  /** 含已撤销的违规记录。 */
+  violation_history: (SupplyViolation & { id: number })[]
 }
 
 /** pending 是仍被订单占用、记为待下架的数量。 */
 export interface SupplyDelistResult {
   delisted: number
   pending: number
+}
+
+export interface SupplyViolationResult extends SupplyDelistResult {
+  marked: number
+  voided: number
+  owed: number
 }
 
 export interface SupplyPublishResult {
@@ -166,6 +197,9 @@ export const supplyAPI = {
     return api.post('/admin/supply/batches/import', form)
   },
   delistBatch: (id: number, reason: string) => api.post(`/admin/supply/batches/${id}/delist`, { reason }),
+  markBatchViolation: (id: number, data: SupplyViolationInput) => api.post(`/admin/supply/batches/${id}/violation`, data),
+  markItemViolation: (id: number, data: SupplyViolationInput) => api.post(`/admin/supply/items/${id}/violation`, data),
+  revokeViolation: (id: number, reason: string) => api.post(`/admin/supply/items/${id}/revoke-violation`, { reason }),
   items: (params?: Record<string, unknown>) => api.get('/admin/supply/items', { params }),
   publishItems: (ids: number[]) => api.post('/admin/supply/items/publish', { ids }),
   item: (id: number) => api.get(`/admin/supply/items/${id}`),

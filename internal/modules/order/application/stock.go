@@ -1,6 +1,7 @@
 package application
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
+	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
 
 	"github.com/dujiao-next/internal/constants"
 )
@@ -174,6 +176,9 @@ func ReleaseRefundedAccounts(tx ordercontract.Transaction, orderID uint, now tim
 		if !hasAccountItem(refunded.Items) {
 			continue
 		}
+		if err := tx.AccountItems().ResolveHold(refunded.ID, supplydomain.HoldResolutionRefunded, now); err != nil {
+			return err
+		}
 		withdrawn, err := tx.CardSecrets().ReleaseAccountsByOrder(refunded.ID)
 		if err != nil {
 			return err
@@ -186,6 +191,60 @@ func ReleaseRefundedAccounts(tx ordercontract.Transaction, orderID uint, now tim
 		}
 	}
 	return nil
+}
+
+// EnsureNoDeliveredAccounts 拒绝从原有退款入口处理已交付的成品号：那样会绕过逐号退款与供应商应结。
+// orderID 必须已在事务内锁定；父订单会先锁定含成品号的子订单，与正在进行的交付互斥。
+func EnsureNoDeliveredAccounts(tx ordercontract.Transaction, orderID uint) error {
+	order, err := tx.Orders().GetByID(orderID)
+	if err != nil {
+		return err
+	}
+	if order == nil {
+		return ErrOrderNotFound
+	}
+	var accountOrders []uint
+	for _, candidate := range append([]orderdomain.Order{*order}, order.Children...) {
+		if hasAccountItem(candidate.Items) {
+			accountOrders = append(accountOrders, candidate.ID)
+		}
+	}
+	if len(accountOrders) == 0 {
+		return nil
+	}
+	slices.Sort(accountOrders)
+	// 已有交付时直接拒绝，不去锁子订单：售后退款先锁子订单再锁父订单，反向等待会互相卡住。
+	if err := rejectDelivered(tx, accountOrders); err != nil {
+		return err
+	}
+	for _, id := range accountOrders {
+		if id == orderID {
+			continue
+		}
+		if _, err := tx.Orders().GetByIDForUpdate(id); err != nil {
+			return err
+		}
+	}
+	return rejectDelivered(tx, accountOrders)
+}
+
+func rejectDelivered(tx ordercontract.Transaction, orderIDs []uint) error {
+	delivered, err := tx.AccountItems().DeliveriesByOrderIDs(orderIDs)
+	if err != nil {
+		return err
+	}
+	if len(delivered) > 0 {
+		return ErrAccountAfterSaleRequired
+	}
+	return nil
+}
+
+// lockWithoutDeliveredAccounts 锁定订单后再检查是否含已交付的成品号。
+func lockWithoutDeliveredAccounts(tx ordercontract.Transaction, orderID uint) error {
+	if _, err := tx.Orders().GetByIDForUpdate(orderID); err != nil {
+		return err
+	}
+	return EnsureNoDeliveredAccounts(tx, orderID)
 }
 
 func (s *OrderService) isAccountSKU(skuID uint) (bool, error) {

@@ -136,7 +136,8 @@ func TestCredentialsAppearNowhereElse(t *testing.T) {
 		sold := outlets["供应商成品号列表"].list(t)
 		require.Len(t, sold, 1)
 		require.Equal(t, "sold", sold[0]["sale_status"])
-		for _, private := range []string{order.OrderNo, child.OrderNo, "buyer@example.com", "777", "order_id", "card_secret"} {
+		requireNoSalePrice(t, outlets["供应商成品号列表"].raw)
+		for _, private := range []string{order.OrderNo, child.OrderNo, "buyer@example.com", "order_id", "card_secret"} {
 			require.NotContains(t, outlets["供应商成品号列表"].raw, private)
 		}
 
@@ -218,12 +219,20 @@ func TestRefundBeforeDeliveryReturnsAccountToSale(t *testing.T) {
 		require.Zero(t, f.stock(t))
 		require.Equal(t, "delisted", f.itemRow(t, item).Status)
 
-		// 交付之后退款，号保持已售。
+		// 交付之后，父订单与子订单的原有退款入口都被拦截，并指引到售后。
 		sold := f.listed(t, admin, supplier, "acct2")
 		order = f.placed(t, member, 1)
 		f.paid(t, order)
 		f.deliver(t, order)
-		require.Equal(t, 0, refund(order.ID, "refund-to-wallet", "777").StatusCode)
+		for _, blocked := range []reply{
+			refund(order.ID, "refund-to-wallet", "777"), refund(order.Children[0].ID, "refund-to-wallet", "1"),
+			refund(order.ID, "manual-refund", "777"), refund(order.Children[0].ID, "manual-refund", "1"),
+			f.call(t, admin, http.MethodPatch, fmt.Sprintf("/admin/orders/%d", order.ID), map[string]any{"status": "refunded"}),
+			f.call(t, admin, http.MethodPatch, fmt.Sprintf("/admin/orders/%d", order.Children[0].ID), map[string]any{"status": "partially_refunded"}),
+		} {
+			require.Equal(t, 400, blocked.StatusCode, blocked.raw)
+			require.Contains(t, blocked.Msg, "成品号售后")
+		}
 		require.Zero(t, f.stock(t))
 		require.Equal(t, "sold", f.supplierItem(t, supplier, sold)["sale_status"])
 	})

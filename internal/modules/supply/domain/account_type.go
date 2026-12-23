@@ -46,16 +46,18 @@ const (
 
 // 字段错误码；文案由 transport 按语言生成。错误码与字段键都不含供应商填写的内容。
 const (
-	FieldErrRequired       = "required"
-	FieldErrTooLong        = "too_long"
-	FieldErrInvalidText    = "invalid_text"
-	FieldErrInvalidEmail   = "invalid_email"
-	FieldErrInvalidURL     = "invalid_url"
-	FieldErrInvalidProxy   = "invalid_proxy"
-	FieldErrInvalidDate    = "invalid_date"
-	FieldErrExpired        = "expired"
-	FieldErrUnknownField   = "unknown_field"
-	FieldErrDuplicate      = "duplicate"
+	FieldErrRequired     = "required"
+	FieldErrTooLong      = "too_long"
+	FieldErrInvalidText  = "invalid_text"
+	FieldErrInvalidEmail = "invalid_email"
+	FieldErrInvalidURL   = "invalid_url"
+	FieldErrInvalidProxy = "invalid_proxy"
+	FieldErrInvalidDate  = "invalid_date"
+	FieldErrExpired      = "expired"
+	FieldErrUnknownField = "unknown_field"
+	FieldErrDuplicate    = "duplicate"
+	// FieldErrNotAccepted 用于因违规被永久禁止的登录账号或主邮箱；代码与文案都不说明原因。
+	FieldErrNotAccepted    = "not_accepted"
 	FieldErrInvalidPrice   = "invalid_price"
 	FieldErrProofRequired  = "proof_required"
 	FieldErrProofInvalid   = "proof_invalid"

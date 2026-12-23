@@ -39,10 +39,22 @@ func Migrate(db *gorm.DB) error {
 		&supplydomain.Claim{},
 		&supplydomain.PaymentProof{},
 		&supplydomain.CredentialAccessLog{},
+		&supplydomain.Delivery{},
+		&supplydomain.DeliveryHold{},
+		&supplydomain.AfterSale{},
+		&supplydomain.Screenshot{},
+		&supplydomain.Violation{},
+		&supplydomain.Payable{},
+		&supplydomain.LedgerEntry{},
+		&supplydomain.Payment{},
+		&supplydomain.PaymentItem{},
 	); err != nil {
 		return err
 	}
 	if err := backfillListing(db); err != nil {
+		return err
+	}
+	if err := backfillDeliveries(db); err != nil {
 		return err
 	}
 	for _, accountType := range supplydomain.BuiltinAccountTypes() {

@@ -49,11 +49,23 @@ func TestSupplierOnlySeesOwnData(t *testing.T) {
 		require.Equal(t, 403, f.call(t, outsider, http.MethodGet, "/supplier/profile", nil).StatusCode)
 		for _, path := range []string{"/supplier/specs", "/supplier/items", "/supplier/batches", itemPath("/supplier", item, "")} {
 			body := f.call(t, alpha.token, http.MethodGet, path, nil).raw
-			for _, hidden := range []string{"777", "INTERNAL-CODE", "price_amount", "supplier_name", "reviewed_by"} {
+			requireNoSalePrice(t, body)
+			for _, hidden := range []string{"INTERNAL-CODE", "price_amount", "supplier_name", "reviewed_by"} {
 				require.NotContains(t, body, hidden, path)
 			}
 		}
 	})
+}
+
+func TestSalePriceCheckReadsFieldsInsteadOfText(t *testing.T) {
+	requireNoSalePrice(t, `{"data":[{"created_at":"2026-12-23T10:49:08.309777123Z","supply_price":"12.50","id":3}]}`)
+	for _, leaking := range []string{
+		`{"data":[{"supply_price":"777.00"}]}`, `{"data":{"nested":[{"amount":777}]}}`, `{"data":{"unit_price":"1.00"}}`,
+	} {
+		var body any
+		require.NoError(t, json.Unmarshal([]byte(leaking), &body))
+		require.NotEmpty(t, salePriceFields("", body), leaking)
+	}
 }
 
 func TestDuplicateSubmissions(t *testing.T) {

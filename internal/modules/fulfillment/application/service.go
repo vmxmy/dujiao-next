@@ -3,9 +3,11 @@ package application
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	fulfillmentcontract "github.com/dujiao-next/internal/modules/fulfillment/contract"
 	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
@@ -15,10 +17,12 @@ import (
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
+	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
 
 	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/logger"
+	cardsecretcontract "github.com/dujiao-next/internal/modules/cardsecret/contract"
 	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 )
@@ -36,10 +40,14 @@ type Service struct {
 	accounts              AccountDelivery
 }
 
-// AccountDelivery 确认成品号凭据可以交付，并在无法读取时告警。
+// AccountDelivery 交付成品号，并在凭据无法读取时告警。
 type AccountDelivery interface {
-	EnsureDeliverable(items supplycontract.OrderItemStore, cardSecretIDs []uint) error
+	// RecordDelivery 在交付事务内确认凭据可用并写入交付记录；凭据不可用时返回错误，由事务整体回滚。
+	RecordDelivery(store supplycontract.OrderItemStore, input supplycontract.DeliveryInput) error
+	// SwapViolations 把订单占用的违规号换成同规格库存；不够换齐时返回 ErrSubstituteOutOfStock，由事务整体回滚。
+	SwapViolations(store supplycontract.Store, stock cardsecretcontract.Repository, orderID uint, reserved []cardsecretdomain.Secret, at time.Time) ([]cardsecretdomain.Secret, map[uint]uint, error)
 	AlertUndeliverable(cardSecretIDs []uint)
+	AlertDeliveryHeld(orderNo string)
 }
 
 // SetAccountDelivery 注入成品号交付检查；未注入时成品号订单不会交付。
@@ -239,6 +247,20 @@ func (s *Service) CreateManual(input CreateManualInput) (*fulfillmentdomain.Fulf
 
 // CreateAuto 自动交付
 func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, error) {
+	return s.createAuto(orderID, nil)
+}
+
+// RedeliverAccounts 由后台重新交付已付款、但因凭据无法读取而没有交付的成品号订单。
+// 只交付下单时占用的那些号，其中已标为违规的换成同规格库存；已经交付过或占用已失效时返回错误。
+func (s *Service) RedeliverAccounts(orderID uint, redelivery supplycontract.Redelivery) (*fulfillmentdomain.Fulfillment, error) {
+	redelivery.Reason = strings.TrimSpace(redelivery.Reason)
+	if redelivery.AdminID == 0 || redelivery.Reason == "" || utf8.RuneCountInString(redelivery.Reason) > supplydomain.MaxReasonLength {
+		return nil, supplycontract.ErrReasonRequired
+	}
+	return s.createAuto(orderID, &redelivery)
+}
+
+func (s *Service) createAuto(orderID uint, redelivery *supplycontract.Redelivery) (*fulfillmentdomain.Fulfillment, error) {
 	if orderID == 0 {
 		return nil, ErrFulfillmentInvalid
 	}
@@ -263,6 +285,9 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 	for _, item := range order.Items {
 		if strings.TrimSpace(item.FulfillmentType) != constants.FulfillmentTypeAuto {
 			return nil, ErrFulfillmentNotAuto
+		}
+		if redelivery != nil && !item.IsAccount {
+			return nil, ErrFulfillmentInvalid
 		}
 	}
 
@@ -295,6 +320,7 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			reservedByKey[key] = append(reservedByKey[key], reserved)
 		}
 		var secrets []cardsecretdomain.Secret
+		var swapped map[uint]uint
 		for _, item := range order.Items {
 			if item.ProductID == 0 || item.Quantity <= 0 {
 				return ErrFulfillmentInvalid
@@ -311,6 +337,9 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 				reservedByKey[key] = cachedReserved[take:]
 			}
 
+			if redelivery != nil && len(selected) < item.Quantity {
+				return ErrReservedAccountsLost
+			}
 			if len(selected) < item.Quantity {
 				need := item.Quantity - len(selected)
 				availableRows, err := secretRepo.ListAvailableByProduct(item.ProductID, item.SKUID, need)
@@ -321,6 +350,19 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			}
 			if len(selected) < item.Quantity || !orderapp.SecretsMatchItem(item, selected) {
 				return ErrCardSecretInsufficient
+			}
+			if item.IsAccount {
+				if s.accounts == nil {
+					return ErrCredentialsUnavailable
+				}
+				var replaced map[uint]uint
+				if selected, replaced, err = s.accounts.SwapViolations(tx.AccountItems(), secretRepo, orderID, selected, now); err != nil {
+					return err
+				}
+				if swapped == nil {
+					swapped = make(map[uint]uint, len(replaced))
+				}
+				maps.Copy(swapped, replaced)
 			}
 			secrets = append(secrets, selected...)
 		}
@@ -337,10 +379,12 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			secretLines = append(secretLines, secret.Secret)
 		}
 		if len(accountRefs) > 0 {
-			if s.accounts == nil {
-				return ErrCredentialsUnavailable
+			if err := s.accounts.RecordDelivery(tx.AccountItems(), supplycontract.DeliveryInput{
+				OrderID: orderID, CardSecretIDs: accountRefs, PaidAmount: locked.TotalAmount, At: now, Redelivery: redelivery, SwappedItems: swapped,
+			}); err != nil {
+				return err
 			}
-			if err := s.accounts.EnsureDeliverable(tx.AccountItems(), accountRefs); err != nil {
+			if err := tx.AccountItems().ResolveHold(orderID, supplydomain.HoldResolutionDelivered, now); err != nil {
 				return err
 			}
 		}
@@ -364,6 +408,9 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		}
+		if redelivery != nil {
+			fulfillment.DeliveredBy = &redelivery.AdminID
+		}
 		if err := tx.Fulfillments().Create(fulfillment); err != nil {
 			return ErrFulfillmentCreateFailed
 		}
@@ -381,6 +428,13 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			return nil, ErrFulfillmentExists
 		case errors.Is(err, ErrOrderStatusInvalid):
 			return nil, ErrOrderStatusInvalid
+		case errors.Is(err, ErrReservedAccountsLost):
+			return nil, ErrReservedAccountsLost
+		case errors.Is(err, ErrSubstituteOutOfStock):
+			if s.holdDelivery(orderID, supplydomain.HoldViolationOutOfStock) {
+				s.accounts.AlertDeliveryHeld(order.OrderNo)
+			}
+			return nil, ErrSubstituteOutOfStock
 		case errors.Is(err, ErrCardSecretInsufficient):
 			return nil, ErrCardSecretInsufficient
 		case errors.Is(err, ErrOrderUpdateFailed):
@@ -391,6 +445,7 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			if s.accounts != nil {
 				s.accounts.AlertUndeliverable(accountRefs)
 			}
+			s.holdDelivery(orderID, supplydomain.HoldCredentialsUnavailable)
 			return nil, ErrCredentialsUnavailable
 		default:
 			return nil, ErrFulfillmentCreateFailed
@@ -443,6 +498,28 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 		s.downstreamCallbackSvc.EnqueueCallback(orderID)
 	}
 	return fulfillment, nil
+}
+
+// holdDelivery 把没有交付成功的成品号订单登记为待处理，返回是否首次登记。
+// 交付事务已回滚，这里另开事务并复核：订单期间已交付或退款的不再登记。
+func (s *Service) holdDelivery(orderID uint, reason string) bool {
+	created := false
+	err := s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
+		locked, err := tx.Orders().GetByIDForUpdate(orderID)
+		if err != nil || locked == nil || locked.Status != constants.OrderStatusPaid {
+			return err
+		}
+		if _, found, err := tx.Fulfillments().FindByOrderIDForUpdate(orderID); err != nil || found {
+			return err
+		}
+		created, err = tx.AccountItems().OpenHold(orderID, reason, time.Now())
+		return err
+	})
+	if err != nil {
+		logger.Errorw("fulfillment_hold_delivery_failed", "order_id", orderID, "reason", reason, "error", err)
+		return false
+	}
+	return created
 }
 
 // NotifyBotOrderFulfilled 查找用户 Telegram 绑定并入队通知任务。

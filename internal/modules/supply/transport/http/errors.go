@@ -3,6 +3,7 @@ package supplyhttp
 import (
 	"errors"
 
+	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	ginutil "github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
@@ -51,6 +52,34 @@ var errorMappings = []errorMapping{
 	{supplycontract.ErrItemExpiring, response.CodeBadRequest, "error.supply_item_expiring"},
 	{supplycontract.ErrItemSold, response.CodeBadRequest, "error.supply_item_sold"},
 	{supplycontract.ErrCredentialsPurged, response.CodeBadRequest, "error.supply_credentials_purged"},
+	{supplycontract.ErrDeliveryNotFound, response.CodeNotFound, "error.supply_delivery_not_found"},
+	{supplycontract.ErrDeliveryClosed, response.CodeBadRequest, "error.supply_delivery_closed"},
+	{supplycontract.ErrAfterSaleNotFound, response.CodeNotFound, "error.supply_after_sale_not_found"},
+	{supplycontract.ErrAfterSaleOpen, response.CodeBadRequest, "error.supply_after_sale_open"},
+	{supplycontract.ErrAfterSaleClosed, response.CodeBadRequest, "error.supply_after_sale_closed"},
+	{supplycontract.ErrContactTimeInvalid, response.CodeBadRequest, "error.supply_contact_time_invalid"},
+	{supplycontract.ErrScreenshotRequired, response.CodeBadRequest, "error.supply_screenshot_required"},
+	{supplycontract.ErrScreenshotTooMany, response.CodeBadRequest, "error.supply_screenshot_too_many"},
+	{supplycontract.ErrScreenshotNotFound, response.CodeNotFound, "error.supply_screenshot_not_found"},
+	{supplycontract.ErrReplaceOutOfWarranty, response.CodeBadRequest, "error.supply_replace_out_of_warranty"},
+	{supplycontract.ErrReplaceLimit, response.CodeBadRequest, "error.supply_replace_limit"},
+	{supplycontract.ErrReplaceOutOfStock, response.CodeBadRequest, "error.supply_replace_out_of_stock"},
+	{supplycontract.ErrRefundKindMismatch, response.CodeBadRequest, "error.supply_refund_kind_mismatch"},
+	{supplycontract.ErrViolationKindInvalid, response.CodeBadRequest, "error.supply_violation_kind_invalid"},
+	{supplycontract.ErrViolationExists, response.CodeBadRequest, "error.supply_violation_exists"},
+	{supplycontract.ErrViolationNotFound, response.CodeBadRequest, "error.supply_violation_not_found"},
+	{supplycontract.ErrIdentityBanned, response.CodeBadRequest, "error.supply_identity_banned"},
+	{supplycontract.ErrNoReplaceReason, response.CodeBadRequest, "error.supply_no_replace_reason"},
+	{supplycontract.ErrHoldNotFound, response.CodeBadRequest, "error.supply_hold_not_found"},
+	{supplycontract.ErrPayableNotPayable, response.CodeBadRequest, "error.supply_payable_not_payable"},
+	{supplycontract.ErrPaymentAmountMismatch, response.CodeBadRequest, "error.supply_payment_amount_mismatch"},
+	{supplycontract.ErrPaymentMethodInvalid, response.CodeBadRequest, "error.supply_payment_method_invalid"},
+	{supplycontract.ErrPaymentReference, response.CodeBadRequest, "error.supply_payment_reference"},
+	{supplycontract.ErrPaymentTimeInvalid, response.CodeBadRequest, "error.supply_payment_time_invalid"},
+	{supplycontract.ErrPaymentNotFound, response.CodeNotFound, "error.supply_payment_not_found"},
+	{supplycontract.ErrPaymentReversed, response.CodeBadRequest, "error.supply_payment_reversed"},
+	{supplycontract.ErrCredentialsUnavailable, response.CodeInternal, "error.supply_replacement_unreadable"},
+	{ordercontract.ErrRefundExpired, response.CodeBadRequest, "error.order_refund_expired"},
 	{supplycontract.ErrDuplicate, response.CodeBadRequest, "error.supply_field_duplicate"},
 }
 

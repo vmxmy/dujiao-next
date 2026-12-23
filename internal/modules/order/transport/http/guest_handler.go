@@ -4,8 +4,8 @@ import (
 	"errors"
 	"strings"
 
+	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
-
 	orderpresenter "github.com/dujiao-next/internal/modules/order/transport/presenter"
 	reseller "github.com/dujiao-next/internal/modules/reseller/contract"
 	"github.com/dujiao-next/internal/platform/http/ginutil"
@@ -62,7 +62,7 @@ func (h *GuestHandler) ListGuestOrders(c *gin.Context) {
 				response.SuccessWithPage(c, []orderdomain.Order{}, pagination)
 				return
 			}
-			ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+			respondGuestLookupError(c, err)
 			return
 		}
 		pagination := response.Pagination{
@@ -71,7 +71,12 @@ func (h *GuestHandler) ListGuestOrders(c *gin.Context) {
 			Total:     1,
 			TotalPage: 1,
 		}
-		response.SuccessWithPage(c, orderpresenter.NewOrderSummaryList([]orderdomain.Order{*order}), pagination)
+		shown, err := withHeldStatus(h.accounts, []orderdomain.Order{*order})
+		if err != nil {
+			ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+			return
+		}
+		response.SuccessWithPage(c, orderpresenter.NewOrderSummaryList(shown), pagination)
 		return
 	}
 
@@ -79,6 +84,10 @@ func (h *GuestHandler) ListGuestOrders(c *gin.Context) {
 
 	orders, total, err := h.orders.ListOrdersByGuestForTenant(tenantFromRequest(c), email, password, page, pageSize)
 	if err != nil {
+		respondGuestLookupError(c, err)
+		return
+	}
+	if orders, err = withHeldStatus(h.accounts, orders); err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
 		return
 	}
@@ -104,14 +113,15 @@ func (h *GuestHandler) GetGuestOrderByOrderNo(c *gin.Context) {
 	}
 	order, err := h.orders.GetOrderByGuestOrderNoForTenant(tenantFromRequest(c), orderNo, email, password)
 	if err != nil {
-		if errors.Is(err, ErrGuestOrderNotFound) {
-			ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
-			return
-		}
+		respondGuestLookupError(c, err)
+		return
+	}
+	shown, err := withHeldStatus(h.accounts, []orderdomain.Order{*order})
+	if err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
 		return
 	}
-	orderDetail := orderpresenter.NewOrderDetailTruncated(order)
+	orderDetail := orderpresenter.NewOrderDetailTruncated(&shown[0])
 	enrichOrderWithAllowedChannels(h.payments, order, &orderDetail)
 	enrichOrderWithRefundRecords(h.refunds, order, &orderDetail)
 	response.Success(c, orderDetail)
@@ -132,15 +142,7 @@ func (h *GuestHandler) DownloadGuestFulfillment(c *gin.Context) {
 	}
 	order, err := h.orders.GetAnyOrderByGuestOrderNoForTenant(tenantFromRequest(c), orderNo, email, password)
 	if err != nil {
-		if errors.Is(err, ErrGuestOrderNotFound) {
-			ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
-			return
-		}
-		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
-		return
-	}
-	if order == nil {
-		ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
+		respondGuestLookupError(c, err)
 		return
 	}
 	respondFulfillmentDownload(c, order)
@@ -154,13 +156,22 @@ func (h *GuestHandler) GetGuestOrderAccounts(c *gin.Context) {
 		return
 	}
 	order, err := h.orders.GetAnyOrderByGuestOrderNoForTenant(tenantFromRequest(c), strings.TrimSpace(c.Param("order_no")), email, password)
-	if err != nil && !errors.Is(err, ErrGuestOrderNotFound) {
-		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
-		return
-	}
-	if err != nil || order == nil {
-		ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
+	if err != nil {
+		respondGuestLookupError(c, err)
 		return
 	}
 	respondOrderAccounts(c, h.accounts, order)
+}
+
+// respondGuestLookupError 对「订单不存在」与「邮箱或密码不对」给出相同的回复；锁定提示同样不区分。
+func respondGuestLookupError(c *gin.Context, err error) {
+	var locked *ordercontract.GuestAccessLockedError
+	switch {
+	case errors.As(err, &locked):
+		ginutil.RespondTooManyRequests(c, "error.guest_access_locked", locked.RetryAfter)
+	case errors.Is(err, ErrGuestOrderNotFound):
+		ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
+	default:
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+	}
 }

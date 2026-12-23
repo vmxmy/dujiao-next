@@ -118,6 +118,7 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/supply/batches", Action: "*"},
 				{Object: "/admin/supply/batches/import", Action: "POST"},
 				{Object: "/admin/supply/batches/:id/delist", Action: "POST"},
+				{Object: "/admin/supply/batches/:id/violation", Action: "POST"},
 				{Object: "/admin/supply/items", Action: "GET"},
 				{Object: "/admin/supply/items/publish", Action: "POST"},
 				{Object: "/admin/supply/items/:id", Action: "*"},
@@ -125,6 +126,7 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/supply/items/:id/approve", Action: "POST"},
 				{Object: "/admin/supply/items/:id/reject", Action: "POST"},
 				{Object: "/admin/supply/items/:id/delist", Action: "POST"},
+				{Object: "/admin/supply/items/:id/violation", Action: "POST"},
 				{Object: "/admin/supply/items/:id/dismiss-delist-request", Action: "POST"},
 				{Object: "/admin/supply/payment-proofs", Action: "POST"},
 			},
@@ -162,6 +164,17 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/order-refunds", Action: "GET"},
 				{Object: "/admin/order-refunds/:id", Action: "GET"},
 				{Object: "/admin/fulfillments", Action: "POST"},
+				// 成品号售后：登记、换号、退款与重新交付，都不需要查看凭据原文。
+				{Object: "/admin/orders/:id/redeliver-accounts", Action: "POST"},
+				{Object: "/admin/orders/:id/refund-held-accounts", Action: "POST"},
+				{Object: "/admin/account-delivery-holds", Action: "GET"},
+				{Object: "/admin/account-after-sales", Action: "GET"},
+				{Object: "/admin/account-after-sales", Action: "POST"},
+				{Object: "/admin/account-after-sales/:id", Action: "GET"},
+				{Object: "/admin/account-after-sales/:id/screenshots/:screenshot_id", Action: "GET"},
+				{Object: "/admin/account-after-sales/:id/replace", Action: "POST"},
+				{Object: "/admin/account-after-sales/:id/refund", Action: "POST"},
+				{Object: "/admin/account-after-sales/:id/reject", Action: "POST"},
 				{Object: "/admin/users", Action: "GET"},
 				{Object: "/admin/users/:id", Action: "GET"},
 				{Object: "/admin/users/:id", Action: "PUT"},
@@ -274,6 +287,12 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/order-refunds", Action: "GET"},
 				{Object: "/admin/order-refunds/:id", Action: "GET"},
 				{Object: "/admin/order-refunds/:id/payment-fee", Action: "PATCH"},
+				// 供应商结算：付款登记与冲正只给财务。
+				{Object: "/admin/supplier-settlements/balances", Action: "GET"},
+				{Object: "/admin/supplier-settlements/payables", Action: "GET"},
+				{Object: "/admin/supplier-settlements/payments", Action: "GET"},
+				{Object: "/admin/supplier-settlements/payments", Action: "POST"},
+				{Object: "/admin/supplier-settlements/payments/:id/reverse", Action: "POST"},
 				{Object: "/admin/affiliates/commissions", Action: "GET"},
 				{Object: "/admin/affiliates/withdraws", Action: "GET"},
 				{Object: "/admin/affiliates/withdraws/:id/reject", Action: "POST"},
@@ -335,7 +354,8 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/authz/policies", Action: "*"},
 				{Object: "/admin/authz/permissions/catalog", Action: "GET"},
 				{Object: "/admin/authz/audit-logs", Action: "GET"},
-				{Object: "/admin/supply/access-logs", Action: "GET"}, // 成品号凭据查看记录
+				{Object: "/admin/supply/access-logs", Action: "GET"},                 // 成品号凭据查看记录
+				{Object: "/admin/supply/items/:id/revoke-violation", Action: "POST"}, // 撤销违规（handler 仍强制校验 isSuper）
 				// 系统信息与版本检测
 				{Object: "/admin/system/version/check", Action: "GET"},
 				// 一键升级（下载替换二进制 / 回滚 / 重启进程）
@@ -494,7 +514,7 @@ func (s *Service) revokeUngovernedGrants() error {
 	if upgraded {
 		return nil
 	}
-	for _, protected := range explicitOnlyPolicies {
+	for _, protected := range superGrantOnlyPolicies {
 		grants, err := s.enforcer.GetFilteredPolicy(1, protected.Object, protected.Action)
 		if err != nil {
 			return fmt.Errorf("list ungoverned credential grants failed: %w", err)

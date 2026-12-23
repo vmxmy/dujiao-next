@@ -571,6 +571,16 @@ func (r *Store) release(orderID uint, kind string) ([]uint, error) {
 	return withdrawn, nil
 }
 
+func (r *Store) WithdrawReserved(orderID uint, ids []uint, at time.Time) (bool, error) {
+	at = at.UTC()
+	result := r.db.Model(&cardsecretdomain.Secret{}).
+		Where("id IN ? AND order_id = ? AND status = ? AND deleted_at IS NULL", ids, orderID, cardsecretdomain.StatusReserved).
+		Updates(map[string]interface{}{
+			"status": cardsecretdomain.StatusAvailable, "order_id": nil, "reserved_at": nil, "deleted_at": at, "updated_at": at,
+		})
+	return result.RowsAffected == int64(len(ids)), result.Error
+}
+
 func (r *Store) LockByIDs(ids []uint) ([]cardsecretdomain.Secret, error) {
 	if len(ids) == 0 {
 		return nil, nil

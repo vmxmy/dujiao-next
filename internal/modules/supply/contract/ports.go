@@ -148,6 +148,7 @@ type ItemStore interface {
 
 // OrderItemStore 是订单事务内需要的成品号端口，实现必须绑定到同一事务。
 type OrderItemStore interface {
+	DeliveryStore
 	// ItemsByCardSecretIDs 返回关联这些卡密行的成品号，含密文。
 	ItemsByCardSecretIDs(cardSecretIDs []uint) ([]supplydomain.Item, error)
 	// CloseWithdrawn 关闭卡密行已撤下的成品号并释放占用。
@@ -182,6 +183,8 @@ type Store interface {
 	ProofStore
 	AccessLogStore
 	OrderItemStore
+	AfterSaleStore
+	SettlementStore
 	// CardSecrets 返回绑定到同一事务的卡密库存端口。
 	CardSecrets() cardsecretcontract.AccountStock
 	WithinTransaction(fn func(tx Store) error) error
@@ -213,7 +216,9 @@ type RestockChecker interface {
 	HasRestockBinding(productID, skuID uint) (bool, error)
 }
 
-// AlertNotifier 把凭据无法读取的告警投递给管理员。
+// AlertNotifier 把凭据无法读取与交付被扣住的告警投递给管理员。
 type AlertNotifier interface {
 	NotifyCredentialsUnavailable(cardSecretIDs []uint) error
+	// NotifyDeliveryHeld 告知有已付款订单因违规号无货可换而没有交付。
+	NotifyDeliveryHeld(orderNo string) error
 }

@@ -2,6 +2,7 @@ package orderhttp
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
@@ -64,7 +65,8 @@ type UserLookup interface {
 
 // AccountCredentialReader 读取已交付成品号的凭据；只能在确认订单归属之后调用。
 type AccountCredentialReader interface {
-	DeliveredAccounts(cardSecretIDs []uint) ([]supplycontract.DeliveredAccount, error)
+	DeliveredAccounts(orderID uint) ([]supplycontract.DeliveredAccount, error)
+	HeldOrders(orderIDs []uint) ([]supplycontract.HeldOrder, error)
 }
 
 // OrderPaymentChannelsRequest 查询订单可用支付渠道请求
@@ -117,6 +119,10 @@ func (h *UserHandler) ListOrders(c *gin.Context) {
 		return
 	}
 
+	if orders, err = withHeldStatus(h.accounts, orders); err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		return
+	}
 	pagination := response.BuildPagination(page, pageSize, total)
 	response.SuccessWithPage(c, orderpresenter.NewOrderSummaryList(orders), pagination)
 }
@@ -171,7 +177,12 @@ func (h *UserHandler) GetOrderByOrderNo(c *gin.Context) {
 		return
 	}
 
-	orderDetail := orderpresenter.NewOrderDetailTruncated(order)
+	shown, err := withHeldStatus(h.accounts, []orderdomain.Order{*order})
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		return
+	}
+	orderDetail := orderpresenter.NewOrderDetailTruncated(&shown[0])
 	enrichOrderWithAllowedChannels(h.payments, order, &orderDetail)
 	enrichOrderWithRefundRecords(h.refunds, order, &orderDetail)
 	response.Success(c, orderDetail)
@@ -354,6 +365,45 @@ func (h *UserHandler) CancelOrder(c *gin.Context) {
 	response.Success(c, orderpresenter.NewOrderDetail(order))
 }
 
+// withHeldStatus 返回供买家查看的副本：交付被扣住的子订单显示为处理中，全部被扣住时父订单也显示为处理中。
+// 已有部分交付的父订单保持「部分交付」，不会显示成已完成。
+func withHeldStatus(reader AccountCredentialReader, orders []orderdomain.Order) ([]orderdomain.Order, error) {
+	var ids []uint
+	for _, order := range orders {
+		for _, candidate := range append([]orderdomain.Order{order}, order.Children...) {
+			if candidate.Status == constants.OrderStatusPaid {
+				ids = append(ids, candidate.ID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return orders, nil
+	}
+	held, err := reader.HeldOrders(ids)
+	if err != nil || len(held) == 0 {
+		return orders, err
+	}
+	isHeld := func(order orderdomain.Order) bool {
+		return slices.ContainsFunc(held, func(row supplycontract.HeldOrder) bool { return row.OrderID == order.ID })
+	}
+	shown := make([]orderdomain.Order, 0, len(orders))
+	for _, order := range orders {
+		if order.Status == constants.OrderStatusPaid && (isHeld(order) || slices.ContainsFunc(order.Children, isHeld)) {
+			order.Status = constants.OrderStatusFulfilling
+		}
+		children := make([]orderdomain.Order, 0, len(order.Children))
+		for _, child := range order.Children {
+			if isHeld(child) {
+				child.Status = constants.OrderStatusFulfilling
+			}
+			children = append(children, child)
+		}
+		order.Children = children
+		shown = append(shown, order)
+	}
+	return shown, nil
+}
+
 func enrichOrderWithAllowedChannels(payments PaymentChannelPolicy, order *orderdomain.Order, detail *orderpresenter.OrderDetail) {
 	if payments == nil || order == nil || detail == nil {
 		return
@@ -429,7 +479,7 @@ func enrichOrderWithRefundRecords(refunds RefundRecordDirectory, order *orderdom
 	}
 }
 
-// orderAccounts 是一个（子）订单交付的全部成品号。
+// orderAccounts 是一个（子）订单交付的全部成品号，含已更换与已退款的号。
 type orderAccounts struct {
 	OrderNo  string                            `json:"order_no"`
 	Accounts []supplycontract.DeliveredAccount `json:"accounts"`
@@ -444,7 +494,7 @@ func respondOrderAccounts(c *gin.Context, reader AccountCredentialReader, order 
 		if delivered.Fulfillment == nil || len(delivered.Fulfillment.AccountRefs) == 0 {
 			continue
 		}
-		accounts, err := reader.DeliveredAccounts(delivered.Fulfillment.AccountRefs)
+		accounts, err := reader.DeliveredAccounts(delivered.ID)
 		if err != nil {
 			ginutil.RespondError(c, response.CodeInternal, "error.supply_credentials_unavailable", err)
 			return

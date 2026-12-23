@@ -1,4 +1,4 @@
-import type { SupplierItem, SupplierItemStatus, SupplierSaleStatus } from '../api/supplier'
+import type { SupplierItem, SupplierItemStatus, SupplierPayableStatus, SupplierSaleStatus } from '../api/supplier'
 
 export const PROOF_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
 
@@ -22,13 +22,23 @@ const SALE_TONES: Record<SupplierSaleStatus, 'warning' | 'success' | 'neutral'> 
   sold: 'neutral',
 }
 
-type StatusSource = Pick<SupplierItem, 'status' | 'sale_status'>
+export const SUPPLIER_PAYABLE_STATUSES: SupplierPayableStatus[] = ['unpaid', 'paid', 'voided', 'owed']
+export const SUPPLIER_PAYABLE_TONES: Record<SupplierPayableStatus, 'warning' | 'success' | 'neutral'> = {
+  unpaid: 'warning',
+  paid: 'success',
+  voided: 'neutral',
+  owed: 'warning',
+}
+
+type StatusSource = Pick<SupplierItem, 'status' | 'sale_status'> & Partial<Pick<SupplierItem, 'delivery_status'>>
 
 export const supplierStatusTone = (item: StatusSource) => (item.sale_status ? SALE_TONES[item.sale_status] : TONES[item.status])
 
-/** 已通过的号显示售卖状态，其余显示审核状态。 */
-export const supplierStatusKey = (item: StatusSource) =>
-  item.sale_status ? `supplierConsole.saleStatuses.${item.sale_status}` : `supplierConsole.statuses.${item.status}`
+/** 已通过的号显示售卖状态，其余显示审核状态；售出后换号或质保退款的单独标明。 */
+export const supplierStatusKey = (item: StatusSource) => {
+  if (item.delivery_status === 'replaced' || item.delivery_status === 'refunded') return `supplierConsole.deliveryStatuses.${item.delivery_status}`
+  return item.sale_status ? `supplierConsole.saleStatuses.${item.sale_status}` : `supplierConsole.statuses.${item.status}`
+}
 
 /** 供应商还能申请下架的号：在售、被占用或等待上架。 */
 export const canRequestDelist = (item: Pick<SupplierItem, 'sale_status' | 'delist_requested_at'>) =>

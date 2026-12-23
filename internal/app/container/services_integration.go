@@ -125,6 +125,7 @@ func (c *Container) initIntegrationServices() {
 		panic(err)
 	}
 	c.SupplyService = supplyService
+	c.initAccountAfterSaleServices()
 	c.OrderService.SetProductMappingService(c.ProductMappingService)
 	var downstreamQueue downstreamcallbackcontract.CallbackQueue
 	if c.QueueClient != nil {

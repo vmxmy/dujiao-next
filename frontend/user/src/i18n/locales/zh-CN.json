@@ -1590,7 +1590,15 @@
     "show": "显示",
     "hide": "隐藏",
     "copy": "复制",
-    "copyFailed": "复制失败，请手动选择内容复制"
+    "copyFailed": "复制失败，请手动选择内容复制",
+    "statuses": {
+      "replaced": "已更换",
+      "refunded": "已退款"
+    },
+    "closedHint": {
+      "replaced": "该账号已更换，资料不再显示。",
+      "refunded": "该账号已退款，资料不再显示。"
+    }
   },
   "supplierConsole": {
     "title": "供应商控制台",
@@ -1606,7 +1614,8 @@
     "nav": {
       "items": "我的成品号",
       "submit": "提交供货",
-      "batches": "供货批次"
+      "batches": "供货批次",
+      "settlement": "应结与付款"
     },
     "fields": {
       "login_account": "登录账号",
@@ -1692,6 +1701,47 @@
       "cancel": "取消",
       "save": "保存",
       "saved": "已保存"
+    },
+    "deliveryStatuses": {
+      "replaced": "已售出，质保内换号，不计入应结",
+      "refunded": "已售出，质保内退款，不计入应结"
+    },
+    "settlement": {
+      "description": "号售出并过 24 小时质保期后计入应结。质保内换号或退款的号不结算；平台承担的退款不影响你的货款。",
+      "payable": "未付应结",
+      "debt": "欠款",
+      "paid": "累计已付",
+      "payables": "应结明细",
+      "payments": "付款记录",
+      "noPayables": "没有应结记录",
+      "noPayments": "还没有付款记录",
+      "amount": "金额",
+      "createdAt": "生成时间",
+      "gross": "应结合计",
+      "offset": "抵扣欠款",
+      "method": "付款方式",
+      "paidAt": "付款时间",
+      "paidDone": "已付款",
+      "reversal": "冲正",
+      "reversed": "已冲正",
+      "statuses": {
+        "unpaid": "未付",
+        "paid": "已付",
+        "voided": "已作废",
+        "owed": "已付，转为欠款"
+      },
+      "causes": {
+        "after_sale": "质保内售后",
+        "violation": "违规"
+      },
+      "methods": {
+        "bank_transfer": "银行转账",
+        "alipay": "支付宝",
+        "wechat": "微信",
+        "crypto": "加密货币",
+        "other": "其他",
+        "offset": "欠款抵扣"
+      }
     }
   },
   "orders": {
