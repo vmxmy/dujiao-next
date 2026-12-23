@@ -91,6 +91,7 @@ type AccountingPolicy interface {
 // MaskedAccountReader 读取已交付成品号的打码内容。
 type MaskedAccountReader interface {
 	MaskedAccounts(orderID uint) ([]supplycontract.MaskedAccount, error)
+	HeldOrders(orderIDs []uint) ([]supplycontract.HeldOrder, error)
 }
 
 // AdminHandler 处理后台订单 HTTP。
@@ -156,6 +157,8 @@ type AdminOrderDetail struct {
 	RefundReversesCost bool `json:"refund_reverses_cost"`
 	// Accounts 是交付的成品号，只含打码内容；查看原文走供货模块的留痕接口。
 	Accounts []AdminOrderAccount `json:"accounts,omitempty"`
+	// HeldOrders 是交付被扣住、等待后台处理的（子）订单。
+	HeldOrders []supplycontract.HeldOrder `json:"held_orders,omitempty"`
 }
 
 // AdminOrderAccount 标明成品号属于哪个（子）订单。
@@ -387,6 +390,16 @@ func (h *AdminHandler) AdminGetOrder(c *gin.Context) {
 		return
 	}
 
+	heldIDs := []uint{order.ID}
+	for _, child := range order.Children {
+		heldIDs = append(heldIDs, child.ID)
+	}
+	held, err := h.accounts.HeldOrders(heldIDs)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		return
+	}
+
 	order.TruncateFulfillmentPayload()
 	response.Success(c, AdminOrderDetail{
 		Order:           *order,
@@ -398,6 +411,7 @@ func (h *AdminHandler) AdminGetOrder(c *gin.Context) {
 
 		RefundReversesCost: h.accounting.RefundReversesCost(),
 		Accounts:           accounts,
+		HeldOrders:         held,
 	})
 }
 

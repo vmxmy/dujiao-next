@@ -216,7 +216,9 @@ type RestockChecker interface {
 	HasRestockBinding(productID, skuID uint) (bool, error)
 }
 
-// AlertNotifier 把凭据无法读取的告警投递给管理员。
+// AlertNotifier 把凭据无法读取与交付被扣住的告警投递给管理员。
 type AlertNotifier interface {
 	NotifyCredentialsUnavailable(cardSecretIDs []uint) error
+	// NotifyDeliveryHeld 告知有已付款订单因违规号无货可换而没有交付。
+	NotifyDeliveryHeld(orderNo string) error
 }

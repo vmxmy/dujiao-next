@@ -208,7 +208,9 @@ func TestRefundsReturnEachAccountsShare(t *testing.T) {
 			total := decimal.Zero
 			for i, delivery := range f.deliveries(t, order) {
 				id := f.opened(t, admin, delivery)
-				replies := concurrently(3, func(int) reply { return f.resolve(t, admin, id, "refund", map[string]any{"kind": "warranty"}) })
+				replies := concurrently(3, func(int) reply {
+					return f.resolve(t, admin, id, "refund", map[string]any{"kind": "warranty", "no_replace_reason": "买家坚持退款"})
+				})
 				require.Equal(t, 1, succeeded(replies))
 				current := f.loadOrder(t, order.OrderNo)
 				total = total.Add(delivery.PaidAmount.Decimal)
@@ -253,7 +255,7 @@ func TestReplaceAndRefundTogetherHaveOneOutcome(t *testing.T) {
 			case 0:
 				return f.resolve(t, admin, id, "replace", nil)
 			case 1:
-				return f.resolve(t, admin, id, "refund", map[string]any{"kind": "warranty"})
+				return f.resolve(t, admin, id, "refund", map[string]any{"kind": "warranty", "no_replace_reason": "买家坚持退款"})
 			default:
 				return f.resolve(t, admin, id, "reject", nil)
 			}

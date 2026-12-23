@@ -43,8 +43,10 @@ type View struct {
 	Resolution     string                     `json:"resolution"`
 	ResolvedBy     *uint                      `json:"resolved_by"`
 	ResolvedAt     *time.Time                 `json:"resolved_at"`
-	RefundKind     string                     `json:"refund_kind"`
-	RefundAmount   *money.Amount              `json:"refund_amount"`
+	// NoReplaceReason 是有库存却直接退款的原因，只给后台看。
+	NoReplaceReason string        `json:"no_replace_reason"`
+	RefundKind      string        `json:"refund_kind"`
+	RefundAmount    *money.Amount `json:"refund_amount"`
 }
 
 // Detail 附带处理时需要的信息：能否换号、剩余库存、可退金额与截图编号。
@@ -184,7 +186,7 @@ func (s *Service) views(rows []supplydomain.AfterSale) ([]View, error) {
 			FirstContactAt: row.FirstContactAt, DeliveredAt: deliveredAt[row.DeliveryID], InWarranty: row.InWarranty,
 			Reason: row.Reason, Status: row.Status, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt,
 			Resolution: row.Resolution, ResolvedBy: row.ResolvedBy, ResolvedAt: row.ResolvedAt,
-			RefundKind: row.RefundKind, RefundAmount: row.RefundAmount,
+			NoReplaceReason: row.NoReplaceReason, RefundKind: row.RefundKind, RefundAmount: row.RefundAmount,
 		})
 	}
 	return views, nil

@@ -346,6 +346,10 @@ func (c *Consumer) handleOrderAutoFulfill(_ context.Context, task *asynq.Task) e
 		case errors.Is(err, orderapp.ErrOrderStatusInvalid):
 			logger.Debugw("worker_order_auto_fulfill_skip_invalid_status", "order_id", payload.OrderID)
 			return nil
+		case errors.Is(err, fulfillmentapp.ErrSubstituteOutOfStock):
+			// 已登记为待处理并告警，由后台补货后重新交付或退款，不再自动重试。
+			logger.Warnw("worker_order_auto_fulfill_held", "order_id", payload.OrderID)
+			return nil
 		case errors.Is(err, orderapp.ErrOrderNotFound):
 			logger.Debugw("worker_order_auto_fulfill_skip_order_not_found", "order_id", payload.OrderID)
 			return nil

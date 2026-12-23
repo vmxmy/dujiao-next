@@ -22,8 +22,10 @@ type AfterSaleService interface {
 	Screenshot(afterSaleID, id uint) (*supplycontract.ProofContent, error)
 	Register(input aftersale.RegisterInput) (uint, error)
 	Replace(id, adminID uint, note string) error
-	Refund(id, adminID uint, kind, note string) error
+	Refund(input aftersale.RefundInput) error
 	Reject(id, adminID uint, note string) error
+	ListHolds(page, pageSize int) ([]aftersale.HoldView, int64, error)
+	RefundHeld(orderID, adminID uint, reason string) error
 }
 
 // AfterSaleHandler 处理后台成品号售后请求。
@@ -118,7 +120,27 @@ func (h *AfterSaleHandler) Replace(c *gin.Context) {
 
 func (h *AfterSaleHandler) Refund(c *gin.Context) {
 	h.resolve(c, func(id, adminID uint, request resolveRequest) error {
-		return h.service.Refund(id, adminID, request.Kind, request.Reason)
+		return h.service.Refund(aftersale.RefundInput{
+			ID: id, AdminID: adminID, Kind: request.Kind, Reason: request.Reason, NoReplaceReason: request.NoReplaceReason,
+		})
+	})
+}
+
+// ListHolds 列出已付款但交付被扣住的订单。
+func (h *AfterSaleHandler) ListHolds(c *gin.Context) {
+	page, pageSize := ginutil.ParsePagination(c)
+	rows, total, err := h.service.ListHolds(page, pageSize)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	response.SuccessWithPage(c, rows, response.BuildPagination(page, pageSize, total))
+}
+
+// RefundHeld 全额退回一个待处理的交付，路径里是（子）订单 ID。
+func (h *AfterSaleHandler) RefundHeld(c *gin.Context) {
+	h.resolve(c, func(id, adminID uint, request resolveRequest) error {
+		return h.service.RefundHeld(id, adminID, request.Reason)
 	})
 }
 
@@ -129,8 +151,9 @@ func (h *AfterSaleHandler) Reject(c *gin.Context) {
 }
 
 type resolveRequest struct {
-	Kind   string `json:"kind"`
-	Reason string `json:"reason"`
+	Kind            string `json:"kind"`
+	Reason          string `json:"reason"`
+	NoReplaceReason string `json:"no_replace_reason"`
 }
 
 func (h *AfterSaleHandler) resolve(c *gin.Context, apply func(id, adminID uint, request resolveRequest) error) {

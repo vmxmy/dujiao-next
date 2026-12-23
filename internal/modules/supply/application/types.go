@@ -220,4 +220,6 @@ type AdminItemDetail struct {
 	HandoverChecks []string                 `json:"handover_checks"`
 	RequiredChecks []string                 `json:"required_checks"`
 	History        []HistoryEntry           `json:"history"`
+	// ViolationHistory 含已撤销的违规记录。
+	ViolationHistory []supplydomain.Violation `json:"violation_history"`
 }

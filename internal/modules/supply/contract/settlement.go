@@ -61,6 +61,20 @@ type DeliveryStore interface {
 	LockDelivery(id uint) (*supplydomain.Delivery, error)
 	// CloseDelivery 把仍有效的交付置为已更换或已退款；已经关闭时返回 false。
 	CloseDelivery(id uint, status, refundKind string, at time.Time) (bool, error)
+	HoldStore
+}
+
+// HoldStore 持久化被扣住的交付；写入时调用方必须已锁定订单。
+type HoldStore interface {
+	// OpenHold 登记一个待处理交付；已有未处理的登记时只更新原因并返回 false。
+	OpenHold(orderID uint, reason string, at time.Time) (bool, error)
+	// ResolveHold 在订单交付或全额退款后结束登记；没有登记时不做任何事。
+	ResolveHold(orderID uint, resolution string, at time.Time) error
+	// RecordHoldRefund 记录是谁因为什么原因从待处理列表全额退款。
+	RecordHoldRefund(orderID, adminID uint, reason string) error
+	// OpenHoldsByOrderIDs 返回这些订单中仍待处理的登记。
+	OpenHoldsByOrderIDs(orderIDs []uint) ([]supplydomain.DeliveryHold, error)
+	ListOpenHolds(page, pageSize int) ([]supplydomain.DeliveryHold, int64, error)
 }
 
 // AfterSaleStore 持久化售后登记与截图。
@@ -80,9 +94,16 @@ type AfterSaleStore interface {
 
 // SettlementStore 持久化违规、应结、流水与付款；除列表与余额外，写入前必须先占住供应商行。
 type SettlementStore interface {
-	// CreateViolation 在该号已有违规记录时返回 false。
+	// CreateViolation 在该号已有有效违规时返回 false。
 	CreateViolation(row *supplydomain.Violation) (bool, error)
+	// RevokeViolation 撤销该号的有效违规；没有有效违规时返回 false。
+	RevokeViolation(itemID, adminID uint, reason string, at time.Time) (bool, error)
+	// ViolationsByItemIDs 只返回仍然有效的违规。
 	ViolationsByItemIDs(itemIDs []uint) ([]supplydomain.Violation, error)
+	// ViolationHistory 返回一个号的全部违规记录，含已撤销的。
+	ViolationHistory(itemID uint) ([]supplydomain.Violation, error)
+	// BannedIdentities 返回 hashes 中属于有效违规号的登录账号或主邮箱。
+	BannedIdentities(hashes []string) ([]string, error)
 	ItemsByIDs(ids []uint) ([]supplydomain.Item, error)
 	ItemsInScope(scope DelistScope) ([]supplydomain.Item, error)
 

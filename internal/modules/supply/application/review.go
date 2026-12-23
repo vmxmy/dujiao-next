@@ -80,8 +80,13 @@ func (s *Service) GetAdminItem(id uint) (*AdminItemDetail, error) {
 	if err != nil {
 		return nil, err
 	}
+	violations, err := s.store.ViolationHistory(id)
+	if err != nil {
+		return nil, err
+	}
 	return &AdminItemDetail{
-		AdminItemView: views[0], AccountType: *accountType, HandoverChecks: item.HandoverChecks,
+		ViolationHistory: violations,
+		AdminItemView:    views[0], AccountType: *accountType, HandoverChecks: item.HandoverChecks,
 		RequiredChecks: supplydomain.HandoverChecks(), History: history,
 	}, nil
 }
@@ -265,7 +270,7 @@ func (s *Service) markViolation(supplierID uint, scope supplycontract.DelistScop
 		marked := make([]uint, 0, len(items))
 		for _, item := range items {
 			created, err := tx.CreateViolation(&supplydomain.Violation{
-				ItemID: item.ID, SupplierID: supplierID, Kind: input.Kind, Reason: reason, Basis: basis, AdminID: input.AdminID, CreatedAt: now,
+				ItemID: item.ID, ActiveItemID: &item.ID, SupplierID: supplierID, Kind: input.Kind, Reason: reason, Basis: basis, AdminID: input.AdminID, CreatedAt: now,
 			})
 			if err != nil {
 				return err
@@ -286,9 +291,7 @@ func (s *Service) markViolation(supplierID uint, scope supplycontract.DelistScop
 			return err
 		}
 		for _, delivery := range deliveries {
-			kind, err := settlement.Withdraw(tx, delivery.ID, settlement.Withdrawal{
-				Cause: supplydomain.CauseViolation, Reason: reason, AdminID: input.AdminID, At: now,
-			})
+			kind, err := settlement.Sync(tx, delivery.ID, settlement.Change{Reason: reason, AdminID: input.AdminID, At: now})
 			if err != nil {
 				return err
 			}
@@ -305,6 +308,42 @@ func (s *Service) markViolation(supplierID uint, scope supplycontract.DelistScop
 		return ViolationResult{}, err
 	}
 	return result, nil
+}
+
+// RevokeViolation 撤销一个号的违规，只由超级管理员调用。应结按撤销后的事实恢复，
+// 登录账号与主邮箱的录入禁止随之解除；已下架的号不会自动重新上架。
+func (s *Service) RevokeViolation(id, adminID uint, rawReason string) error {
+	reason, err := requireReason(rawReason)
+	if err != nil {
+		return err
+	}
+	item, err := s.itemByID(id)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	return s.store.WithinTransaction(func(tx supplycontract.Store) error {
+		if err := tx.LockSupplier(item.SupplierID); err != nil {
+			return err
+		}
+		revoked, err := tx.RevokeViolation(id, adminID, reason, now)
+		if err != nil {
+			return err
+		}
+		if !revoked {
+			return supplycontract.ErrViolationNotFound
+		}
+		deliveries, err := tx.DeliveriesByItemIDs([]uint{id})
+		if err != nil {
+			return err
+		}
+		for _, delivery := range deliveries {
+			if _, err := settlement.Sync(tx, delivery.ID, settlement.Change{Reason: reason, AdminID: adminID, At: now}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // RevealCredentials 先写查看记录再解密，记录写不进去就不给原文。

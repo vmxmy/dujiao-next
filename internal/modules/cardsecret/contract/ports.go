@@ -40,6 +40,8 @@ type Repository interface {
 	ReleaseByOrder(orderID uint) ([]uint, error)
 	// ReleaseAccountsByOrder 与 ReleaseByOrder 相同，但只处理成品号，普通卡密保持原样。
 	ReleaseAccountsByOrder(orderID uint) ([]uint, error)
+	// WithdrawReserved 把订单占用的指定行释放并直接撤下，不回到可售；行数不符时返回 false。
+	WithdrawReserved(orderID uint, ids []uint, at time.Time) (bool, error)
 	MarkUsed(ids []uint, orderID uint, usedAt time.Time) (int64, error)
 	DeleteByProduct(productID uint) error
 }

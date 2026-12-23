@@ -2,8 +2,12 @@ package application
 
 import (
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/dujiao-next/internal/logger"
+	cardsecretcontract "github.com/dujiao-next/internal/modules/cardsecret/contract"
+	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
 )
@@ -12,6 +16,138 @@ import (
 func (s *Service) EnsureDeliverable(items supplycontract.OrderItemStore, cardSecretIDs []uint) ([]supplydomain.Item, error) {
 	rows, _, err := s.openDelivered(items, cardSecretIDs)
 	return rows, err
+}
+
+// substituteAttempts 是并发下单抢走候选库存时重新挑选的次数。
+const substituteAttempts = 3
+
+// LockAvailable 从同一规格的可售库存锁定 count 个成品号，与下单使用相同的行锁；不够时返回空，不会返回一部分。
+func (s *Service) LockAvailable(stock cardsecretcontract.Repository, productID, skuID uint, count int) ([]cardsecretdomain.Secret, error) {
+	for range substituteAttempts {
+		rows, err := stock.ListAvailableByProductForUpdate(productID, skuID, count)
+		if err != nil {
+			return nil, err
+		}
+		isPlain := func(row cardsecretdomain.Secret) bool { return row.Kind != cardsecretdomain.KindAccount }
+		if len(rows) == count && !slices.ContainsFunc(rows, isPlain) {
+			return rows, nil
+		}
+		// 等锁期间候选行被别的订单取走时查询会少返回几行：库存仍够就重新挑选，不能误报无货。
+		left, err := stock.CountAvailable(productID, skuID)
+		if err != nil {
+			return nil, err
+		}
+		if left < int64(count) {
+			break
+		}
+	}
+	return nil, nil
+}
+
+// SwapViolations 在交付事务内把订单占用的违规号换成同规格的可售库存，并撤下违规号。
+// 返回最终交付的行（顺序与 reserved 相同）以及改发行对应的违规号；库存不够换齐时返回 ErrSubstituteOutOfStock，由事务整体回滚。
+// 先占住这些号的供应商：标记与撤销违规也要先取得它，因此两者谁先提交，结果就按谁算。
+func (s *Service) SwapViolations(
+	store supplycontract.Store, stock cardsecretcontract.Repository, orderID uint, reserved []cardsecretdomain.Secret, at time.Time,
+) ([]cardsecretdomain.Secret, map[uint]uint, error) {
+	cardIDs := make([]uint, 0, len(reserved))
+	for _, card := range reserved {
+		cardIDs = append(cardIDs, card.ID)
+	}
+	items, err := store.ItemsByCardSecretIDs(cardIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	itemByCard := make(map[uint]uint, len(items))
+	itemIDs := make([]uint, 0, len(items))
+	supplierIDs := make([]uint, 0, len(items))
+	for _, item := range items {
+		itemByCard[*item.CardSecretID] = item.ID
+		itemIDs = append(itemIDs, item.ID)
+		supplierIDs = append(supplierIDs, item.SupplierID)
+	}
+	supplierIDs = unique(supplierIDs)
+	slices.Sort(supplierIDs)
+	for _, id := range supplierIDs {
+		if err := store.LockSupplier(id); err != nil {
+			return nil, nil, err
+		}
+	}
+	violations, err := store.ViolationsByItemIDs(itemIDs)
+	if err != nil || len(violations) == 0 {
+		return reserved, nil, err
+	}
+	violating := make(map[uint]bool, len(violations))
+	for _, violation := range violations {
+		violating[violation.ItemID] = true
+	}
+
+	type sku struct{ productID, skuID uint }
+	needed := make(map[sku]int)
+	var refused []uint
+	for _, card := range reserved {
+		if violating[itemByCard[card.ID]] {
+			needed[sku{card.ProductID, card.SKUID}]++
+			refused = append(refused, card.ID)
+		}
+	}
+	substitutes := make(map[sku][]cardsecretdomain.Secret, len(needed))
+	for key, count := range needed {
+		rows, err := s.LockAvailable(stock, key.productID, key.skuID, count)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(rows) < count {
+			return nil, nil, supplycontract.ErrSubstituteOutOfStock
+		}
+		substitutes[key] = rows
+	}
+
+	final := make([]cardsecretdomain.Secret, 0, len(reserved))
+	swapped := make(map[uint]uint, len(refused))
+	for _, card := range reserved {
+		if !violating[itemByCard[card.ID]] {
+			final = append(final, card)
+			continue
+		}
+		key := sku{card.ProductID, card.SKUID}
+		substitute := substitutes[key][0]
+		substitutes[key] = substitutes[key][1:]
+		swapped[substitute.ID] = itemByCard[card.ID]
+		final = append(final, substitute)
+	}
+	withdrawn, err := stock.WithdrawReserved(orderID, refused, at)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !withdrawn {
+		return nil, nil, supplycontract.ErrItemChanged
+	}
+	return final, swapped, store.CloseWithdrawn(refused, at)
+}
+
+// HeldOrders 返回 orderIDs 中交付被扣住、等待后台处理的订单。
+func (s *Service) HeldOrders(orderIDs []uint) ([]supplycontract.HeldOrder, error) {
+	rows, err := s.store.OpenHoldsByOrderIDs(orderIDs)
+	if err != nil {
+		return nil, err
+	}
+	held := make([]supplycontract.HeldOrder, 0, len(rows))
+	for _, row := range rows {
+		held = append(held, supplycontract.HeldOrder{OrderID: row.OrderID, Reason: row.Reason})
+	}
+	return held, nil
+}
+
+// AlertDeliveryHeld 通知管理员有已付款订单因违规号无货可换而被扣住。
+func (s *Service) AlertDeliveryHeld(orderNo string) {
+	logger.Errorw("supply_delivery_held", "order_no", orderNo)
+	if s.alerts == nil {
+		return
+	}
+	if err := s.alerts.NotifyDeliveryHeld(orderNo); err != nil {
+		logger.Warnw("supply_delivery_held_alert_failed", "order_no", orderNo, "error", err)
+	}
 }
 
 // RecordDelivery 在交付事务内确认凭据可用，并为每个号写入交付记录与实付金额。
@@ -27,6 +163,9 @@ func (s *Service) RecordDelivery(store supplycontract.OrderItemStore, input supp
 		delivery := supplydomain.Delivery{
 			OrderID: input.OrderID, ItemID: item.ID, CardSecretID: *item.CardSecretID, SupplierID: item.SupplierID,
 			PaidAmount: shares[i], Status: supplydomain.DeliveryStatusActive, DeliveredAt: at, CreatedAt: at, UpdatedAt: at,
+		}
+		if swapped, ok := input.SwappedItems[*item.CardSecretID]; ok {
+			delivery.SwappedItemID = &swapped
 		}
 		if input.Redelivery != nil {
 			delivery.RedeliveredBy = &input.Redelivery.AdminID
@@ -106,7 +245,7 @@ func (s *Service) MaskedAccounts(orderID uint) ([]supplycontract.MaskedAccount, 
 			}
 		}
 		accounts = append(accounts, supplycontract.MaskedAccount{
-			DeliveryID: delivery.ID, ItemID: item.ID, ReplacesDeliveryID: delivery.ReplacesID, OpenAfterSaleID: openByDelivery[delivery.ID],
+			DeliveryID: delivery.ID, ItemID: item.ID, ReplacesDeliveryID: delivery.ReplacesID, SwappedItemID: delivery.SwappedItemID, OpenAfterSaleID: openByDelivery[delivery.ID],
 			Status: delivery.Status, RefundKind: delivery.RefundKind, DeliveredAt: delivery.DeliveredAt,
 			WarrantyEndsAt: delivery.DeliveredAt.Add(supplydomain.WarrantyPeriod), PaidAmount: delivery.PaidAmount,
 			AccountType: accountType.Name, Fields: fields,

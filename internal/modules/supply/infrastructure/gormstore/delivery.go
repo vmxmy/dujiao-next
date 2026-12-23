@@ -127,6 +127,40 @@ func (s *Store) CloseDelivery(id uint, status, refundKind string, at time.Time) 
 	return result.RowsAffected == 1, result.Error
 }
 
+func (s *Store) OpenHold(orderID uint, reason string, at time.Time) (bool, error) {
+	at = at.UTC()
+	created, err := insertIgnoringConflict(s.db, &supplydomain.DeliveryHold{OrderID: orderID, Reason: reason, CreatedAt: at, UpdatedAt: at})
+	if err != nil || created {
+		return created, err
+	}
+	return false, s.db.Model(&supplydomain.DeliveryHold{}).Where("order_id = ? AND resolved_at IS NULL", orderID).
+		Updates(map[string]any{"reason": reason, "updated_at": at}).Error
+}
+
+func (s *Store) ResolveHold(orderID uint, resolution string, at time.Time) error {
+	at = at.UTC()
+	return s.db.Model(&supplydomain.DeliveryHold{}).Where("order_id = ? AND resolved_at IS NULL", orderID).
+		Updates(map[string]any{"resolution": resolution, "resolved_at": at, "updated_at": at}).Error
+}
+
+func (s *Store) RecordHoldRefund(orderID, adminID uint, reason string) error {
+	return s.db.Model(&supplydomain.DeliveryHold{}).Where("order_id = ?", orderID).
+		Updates(map[string]any{"refunded_by": adminID, "refund_reason": reason}).Error
+}
+
+func (s *Store) OpenHoldsByOrderIDs(orderIDs []uint) ([]supplydomain.DeliveryHold, error) {
+	if len(orderIDs) == 0 {
+		return nil, nil
+	}
+	var rows []supplydomain.DeliveryHold
+	err := s.db.Where("order_id IN ? AND resolved_at IS NULL", orderIDs).Find(&rows).Error
+	return rows, err
+}
+
+func (s *Store) ListOpenHolds(page, pageSize int) ([]supplydomain.DeliveryHold, int64, error) {
+	return findPage[supplydomain.DeliveryHold](s.db.Model(&supplydomain.DeliveryHold{}).Where("resolved_at IS NULL"), page, pageSize)
+}
+
 func (s *Store) CreateAfterSale(row *supplydomain.AfterSale) error {
 	inserted, err := insertIgnoringConflict(s.db, row)
 	if err != nil {
@@ -168,7 +202,7 @@ func (s *Store) ResolveAfterSale(row supplydomain.AfterSale) (bool, error) {
 		Updates(map[string]any{
 			"status": row.Status, "open_delivery_id": nil, "resolution": row.Resolution,
 			"resolved_by": row.ResolvedBy, "resolved_at": row.ResolvedAt, "replacement_delivery_id": row.ReplacementDeliveryID,
-			"refund_kind": row.RefundKind, "refund_amount": row.RefundAmount, "refund_record_id": row.RefundRecordID,
+			"no_replace_reason": row.NoReplaceReason, "refund_kind": row.RefundKind, "refund_amount": row.RefundAmount, "refund_record_id": row.RefundRecordID,
 		})
 	return result.RowsAffected == 1, result.Error
 }

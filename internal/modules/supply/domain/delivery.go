@@ -41,6 +41,8 @@ type Delivery struct {
 	DeliveredAt time.Time    `gorm:"not null;index"`
 	// ReplacesID 指向被换掉的原始号；唯一索引保证每个原始号最多换一次。
 	ReplacesID *uint `gorm:"uniqueIndex"`
+	// SwappedItemID 是交付时因违规被拦下的号；这里改发的是同规格库存，不占用买家的换号机会。
+	SwappedItemID *uint
 	// RedeliveredBy 与 RedeliverReason 只在后台重新交付时填写。
 	RedeliveredBy   *uint
 	RedeliverReason string `gorm:"type:text"`
@@ -54,6 +56,11 @@ func (Delivery) TableName() string { return "account_deliveries" }
 // InWarranty 判断买家首次联系时间是否在质保内。
 func (d Delivery) InWarranty(firstContactAt time.Time) bool {
 	return !firstContactAt.After(d.DeliveredAt.Add(WarrantyPeriod))
+}
+
+// FailedWarranty 表示这个号已因质保换掉或退款，供应商货款不付。
+func (d Delivery) FailedWarranty() bool {
+	return d.Status == DeliveryStatusReplaced || (d.Status == DeliveryStatusRefunded && d.RefundKind != RefundKindGoodwill)
 }
 
 // SplitPaid 把实付金额按数量分摊到分，除不尽的部分逐分加给排在前面的号，合计始终等于 total。
@@ -76,6 +83,34 @@ func SplitPaid(total money.Amount, count int) []money.Amount {
 	}
 	return shares
 }
+
+const (
+	// HoldViolationOutOfStock 表示占用的号已标为违规，同规格库存不够换。
+	HoldViolationOutOfStock = "violation_out_of_stock"
+	// HoldCredentialsUnavailable 表示凭据无法解密。
+	HoldCredentialsUnavailable = "credentials_unavailable"
+)
+
+const (
+	HoldResolutionDelivered = "delivered"
+	HoldResolutionRefunded  = "refunded"
+)
+
+// DeliveryHold 是一个已付款但交付被扣住的（子）订单，等待后台重新交付或全额退款。
+type DeliveryHold struct {
+	ID         uint      `gorm:"primarykey"`
+	OrderID    uint      `gorm:"not null;uniqueIndex"`
+	Reason     string    `gorm:"type:varchar(32);not null"`
+	CreatedAt  time.Time `gorm:"not null;index"`
+	UpdatedAt  time.Time
+	Resolution string     `gorm:"type:varchar(16);not null;default:''"`
+	ResolvedAt *time.Time `gorm:"index"`
+	// RefundedBy 与 RefundReason 在由待处理列表全额退款时填写。
+	RefundedBy   *uint
+	RefundReason string `gorm:"type:text"`
+}
+
+func (DeliveryHold) TableName() string { return "account_delivery_holds" }
 
 const (
 	AfterSaleStatusOpen     = "open"
@@ -107,7 +142,9 @@ type AfterSale struct {
 	CreatedBy      uint      `gorm:"not null"`
 	CreatedAt      time.Time `gorm:"not null;index"`
 
-	Resolution            string `gorm:"type:text"`
+	Resolution string `gorm:"type:text"`
+	// NoReplaceReason 是有库存却直接退款时没有换号的原因，只给后台看。
+	NoReplaceReason       string `gorm:"type:text"`
 	ResolvedBy            *uint
 	ResolvedAt            *time.Time
 	ReplacementDeliveryID *uint

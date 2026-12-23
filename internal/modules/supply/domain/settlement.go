@@ -20,17 +20,23 @@ func ViolationKinds() []string {
 	return []string{ViolationStolenAccount, ViolationStolenPayment, ViolationFakeProof}
 }
 
-// Violation 是后台查实的一次违规，每个号最多一条，登记后不修改。
+// Violation 是后台查实的一次违规。撤销只补写撤销信息，不删除记录；撤销后可以重新标记。
 type Violation struct {
-	ID         uint   `gorm:"primarykey" json:"id"`
-	ItemID     uint   `gorm:"not null;uniqueIndex" json:"item_id"`
-	SupplierID uint   `gorm:"not null;index" json:"supplier_id"`
-	Kind       string `gorm:"type:varchar(32);not null" json:"kind"`
+	ID     uint `gorm:"primarykey" json:"id"`
+	ItemID uint `gorm:"not null;index" json:"item_id"`
+	// ActiveItemID 只在违规有效时等于 ItemID；唯一索引保证一个号同时最多一条有效违规。
+	ActiveItemID *uint  `gorm:"uniqueIndex" json:"-"`
+	SupplierID   uint   `gorm:"not null;index" json:"supplier_id"`
+	Kind         string `gorm:"type:varchar(32);not null" json:"kind"`
 	// Reason 供应商可见；Basis 是只给后台看的依据。
 	Reason    string    `gorm:"type:text;not null" json:"reason"`
 	Basis     string    `gorm:"type:text;not null" json:"basis"`
 	AdminID   uint      `gorm:"not null" json:"admin_id"`
 	CreatedAt time.Time `gorm:"not null" json:"created_at"`
+
+	RevokedBy    *uint      `json:"revoked_by"`
+	RevokedAt    *time.Time `json:"revoked_at"`
+	RevokeReason string     `gorm:"type:text" json:"revoke_reason"`
 }
 
 func (Violation) TableName() string { return "account_violations" }

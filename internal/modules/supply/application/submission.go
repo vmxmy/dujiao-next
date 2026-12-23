@@ -256,6 +256,15 @@ func findConflicts(store supplycontract.Store, accountType supplydomain.AccountT
 	if err != nil {
 		return nil, err
 	}
+	// 必须在读取占用之后再读禁止名单：标记违规会在同一事务里释放占用，反过来读会两边都看不到。
+	hashes := make([]string, 0, len(claims))
+	for _, claim := range claims {
+		hashes = append(hashes, claim.Hash)
+	}
+	banned, err := store.BannedIdentities(hashes)
+	if err != nil {
+		return nil, err
+	}
 	claimedBy := make(map[string]uint, len(existing))
 	for _, claim := range existing {
 		claimedBy[claim.Hash] = claim.ItemID
@@ -265,7 +274,9 @@ func findConflicts(store supplycontract.Store, accountType supplydomain.AccountT
 	fields := identityFields(accountType)
 	for i, item := range items {
 		for index, claim := range claimsOf(accountType, item) {
-			if owner, claimed := claimedBy[claim.Hash]; claimed && owner != item.ID {
+			if slices.Contains(banned, claim.Hash) {
+				rowErrors = append(rowErrors, RowError{Row: rows[i].row, Field: fields[index], Code: supplydomain.FieldErrNotAccepted})
+			} else if owner, claimed := claimedBy[claim.Hash]; claimed && owner != item.ID {
 				rowErrors = append(rowErrors, RowError{Row: rows[i].row, Field: fields[index], Code: supplydomain.FieldErrDuplicate})
 			}
 		}

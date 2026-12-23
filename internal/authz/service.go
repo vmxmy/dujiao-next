@@ -54,6 +54,7 @@ var explicitOnlyPolicies = append([]Policy{
 	{Object: "/admin/account-after-sales/:id/screenshots/:screenshot_id", Action: "GET"},
 	{Object: "/admin/supplier-settlements/payments", Action: "POST"},
 	{Object: "/admin/supplier-settlements/payments/:id/reverse", Action: "POST"},
+	{Object: "/admin/supply/items/:id/revoke-violation", Action: "POST"},
 }, superGrantOnlyPolicies...)
 
 // IsSuperGrantOnly 判断一条策略是否只能由超级管理员授予。

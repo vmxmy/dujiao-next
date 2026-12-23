@@ -40,6 +40,7 @@ func Migrate(db *gorm.DB) error {
 		&supplydomain.PaymentProof{},
 		&supplydomain.CredentialAccessLog{},
 		&supplydomain.Delivery{},
+		&supplydomain.DeliveryHold{},
 		&supplydomain.AfterSale{},
 		&supplydomain.Screenshot{},
 		&supplydomain.Violation{},

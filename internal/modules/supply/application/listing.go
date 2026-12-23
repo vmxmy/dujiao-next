@@ -40,6 +40,13 @@ func (s *Service) saveListed(item supplydomain.Item) error {
 		if !active {
 			return supplycontract.ErrSupplierDisabled
 		}
+		banned, err := tx.BannedIdentities([]string{item.LoginAccountHash, item.PrimaryEmailHash})
+		if err != nil {
+			return err
+		}
+		if len(banned) > 0 {
+			return supplycontract.ErrIdentityBanned
+		}
 		if err := reserveSKU(tx, item.SKUID); err != nil {
 			return err
 		}

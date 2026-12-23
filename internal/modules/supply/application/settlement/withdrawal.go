@@ -2,6 +2,7 @@ package settlement
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
@@ -11,59 +12,100 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Withdrawal 说明为什么收回一条应结。
-type Withdrawal struct {
-	Cause   string
+// Change 说明是谁因为什么改变了应结是否应付。
+type Change struct {
 	Reason  string
 	AdminID uint
 	At      time.Time
 }
 
-// Withdraw 收回一次交付已生成的应结：未付则作废，已付则记为欠款。返回写入的流水类型；
-// 没有应结或已经收回过时返回空串。调用方必须已占住供应商行。
-func Withdraw(tx supplycontract.SettlementStore, deliveryID uint, withdrawal Withdrawal) (string, error) {
+// Sync 让一次交付的应结与当前事实一致：有效违规、处理中的质保售后、已成立的换号或质保退款都要收回，
+// 理由全部消失才恢复。收回时未付的作废、已付的记为欠款；恢复时追加相反的流水，不改写旧流水。
+// 返回本次收回写入的流水类型，没有收回时为空串。调用方必须已占住供应商行。
+func Sync(tx supplycontract.Store, deliveryID uint, change Change) (string, error) {
 	state, err := stateOf(tx, deliveryID)
-	if err != nil || state == nil || state.Withdrawn() {
+	if err != nil || state == nil {
 		return "", err
 	}
-	entry := entryFor(*state, withdrawal)
-	if state.Paid {
-		entry.Kind = supplydomain.EntryDebt
-		entry.DebtDelta = state.Amount
-	} else {
-		entry.Kind = supplydomain.EntryVoid
-		entry.PayableDelta = negate(state.Amount)
+	causes, err := withholdingCauses(tx, deliveryID, change)
+	if err != nil {
+		return "", err
 	}
-	return entry.Kind, tx.AppendEntries([]supplydomain.LedgerEntry{entry})
+	if state.Withdrawn() && slices.ContainsFunc(causes, func(c cause) bool { return c.kind == state.Cause }) {
+		return "", nil
+	}
+	var entries []supplydomain.LedgerEntry
+	if state.Withdrawn() {
+		entries = append(entries, restoreEntry(*state, change))
+	}
+	withdrawn := ""
+	if len(causes) > 0 {
+		entry := withdrawEntry(*state, causes[0], change)
+		entries = append(entries, entry)
+		withdrawn = entry.Kind
+	}
+	return withdrawn, tx.AppendEntries(entries)
 }
 
-// Restore 在售后不成立时恢复因这次售后收回的应结；因违规收回的，或该号已查实违规的，不恢复。
-// 调用方必须已占住供应商行。
-func Restore(tx supplycontract.SettlementStore, delivery supplydomain.Delivery, withdrawal Withdrawal) error {
-	state, err := stateOf(tx, delivery.ID)
-	if err != nil || state == nil || !state.Withdrawn() || state.Cause != withdrawal.Cause {
-		return err
+// cause 是一个不应付款的理由；reason 写入流水。
+type cause struct {
+	kind   string
+	reason string
+}
+
+// withholdingCauses 列出当前不应付款的理由，违规在前。
+func withholdingCauses(tx supplycontract.Store, deliveryID uint, change Change) ([]cause, error) {
+	delivery, err := tx.DeliveryByID(deliveryID)
+	if err != nil {
+		return nil, err
 	}
+	if delivery == nil {
+		return nil, supplycontract.ErrDeliveryNotFound
+	}
+	var causes []cause
 	violations, err := tx.ViolationsByItemIDs([]uint{delivery.ItemID})
-	if err != nil || len(violations) > 0 {
-		return err
+	if err != nil {
+		return nil, err
 	}
-	entry := entryFor(*state, withdrawal)
-	if state.Owed {
-		entry.Kind = supplydomain.EntryDebtRevoke
-		entry.DebtDelta = negate(state.Amount)
-	} else {
-		entry.Kind = supplydomain.EntryVoidRevoke
-		entry.PayableDelta = state.Amount
+	if len(violations) > 0 {
+		causes = append(causes, cause{supplydomain.CauseViolation, violations[0].Reason})
 	}
-	return tx.AppendEntries([]supplydomain.LedgerEntry{entry})
+	open, err := tx.OpenAfterSalesByDeliveryIDs([]uint{deliveryID})
+	if err != nil {
+		return nil, err
+	}
+	underWarranty := slices.ContainsFunc(open, func(afterSale supplydomain.AfterSale) bool { return afterSale.InWarranty })
+	if underWarranty || delivery.FailedWarranty() {
+		causes = append(causes, cause{supplydomain.CauseAfterSale, change.Reason})
+	}
+	return causes, nil
 }
 
-func entryFor(state supplydomain.PayableState, withdrawal Withdrawal) supplydomain.LedgerEntry {
+func withdrawEntry(state supplydomain.PayableState, why cause, change Change) supplydomain.LedgerEntry {
+	entry := entryFor(state, why, change)
+	if state.Paid {
+		entry.Kind, entry.DebtDelta = supplydomain.EntryDebt, state.Amount
+	} else {
+		entry.Kind, entry.PayableDelta = supplydomain.EntryVoid, negate(state.Amount)
+	}
+	return entry
+}
+
+func restoreEntry(state supplydomain.PayableState, change Change) supplydomain.LedgerEntry {
+	entry := entryFor(state, cause{state.Cause, change.Reason}, change)
+	if state.Owed {
+		entry.Kind, entry.DebtDelta = supplydomain.EntryDebtRevoke, negate(state.Amount)
+	} else {
+		entry.Kind, entry.PayableDelta = supplydomain.EntryVoidRevoke, state.Amount
+	}
+	return entry
+}
+
+func entryFor(state supplydomain.PayableState, why cause, change Change) supplydomain.LedgerEntry {
 	payableID := state.ID
 	return supplydomain.LedgerEntry{
-		SupplierID: state.SupplierID, PayableID: &payableID, Cause: withdrawal.Cause, Reason: withdrawal.Reason,
-		AdminID: &withdrawal.AdminID, CreatedAt: withdrawal.At.UTC(),
+		SupplierID: state.SupplierID, PayableID: &payableID, PayableDelta: zero(), DebtDelta: zero(),
+		Cause: why.kind, Reason: why.reason, AdminID: &change.AdminID, CreatedAt: change.At.UTC(),
 	}
 }
 

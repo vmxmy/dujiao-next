@@ -29,6 +29,7 @@ func RegisterAdminRoutes(admin gin.IRoutes, handler *AdminHandler) {
 	admin.POST("/supply/items/:id/reject", handler.RejectItem)
 	admin.POST("/supply/items/:id/delist", handler.DelistItem)
 	admin.POST("/supply/items/:id/violation", handler.MarkItemViolation)
+	admin.POST("/supply/items/:id/revoke-violation", handler.RevokeViolation)
 	admin.POST("/supply/items/:id/dismiss-delist-request", handler.DismissDelistRequest)
 	admin.POST("/supply/items/:id/reveal", handler.RevealCredentials)
 	admin.POST("/supply/payment-proofs", handler.UploadSelfProof)
@@ -45,6 +46,8 @@ func RegisterAfterSaleRoutes(admin gin.IRoutes, handler *AfterSaleHandler) {
 	admin.POST("/account-after-sales/:id/replace", handler.Replace)
 	admin.POST("/account-after-sales/:id/refund", handler.Refund)
 	admin.POST("/account-after-sales/:id/reject", handler.Reject)
+	admin.GET("/account-delivery-holds", handler.ListHolds)
+	admin.POST("/orders/:id/refund-held-accounts", handler.RefundHeld)
 }
 
 // RegisterSettlementRoutes 注册财务结算路由。前缀不放在 /supply 下，避免供货类策略误授付款权限。

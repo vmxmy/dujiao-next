@@ -166,6 +166,8 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/fulfillments", Action: "POST"},
 				// 成品号售后：登记、换号、退款与重新交付，都不需要查看凭据原文。
 				{Object: "/admin/orders/:id/redeliver-accounts", Action: "POST"},
+				{Object: "/admin/orders/:id/refund-held-accounts", Action: "POST"},
+				{Object: "/admin/account-delivery-holds", Action: "GET"},
 				{Object: "/admin/account-after-sales", Action: "GET"},
 				{Object: "/admin/account-after-sales", Action: "POST"},
 				{Object: "/admin/account-after-sales/:id", Action: "GET"},
@@ -352,7 +354,8 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/authz/policies", Action: "*"},
 				{Object: "/admin/authz/permissions/catalog", Action: "GET"},
 				{Object: "/admin/authz/audit-logs", Action: "GET"},
-				{Object: "/admin/supply/access-logs", Action: "GET"}, // 成品号凭据查看记录
+				{Object: "/admin/supply/access-logs", Action: "GET"},                 // 成品号凭据查看记录
+				{Object: "/admin/supply/items/:id/revoke-violation", Action: "POST"}, // 撤销违规（handler 仍强制校验 isSuper）
 				// 系统信息与版本检测
 				{Object: "/admin/system/version/check", Action: "GET"},
 				// 一键升级（下载替换二进制 / 回滚 / 重启进程）

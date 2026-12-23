@@ -20,8 +20,39 @@ func (s *Store) ViolationsByItemIDs(itemIDs []uint) ([]supplydomain.Violation, e
 		return nil, nil
 	}
 	var rows []supplydomain.Violation
-	err := s.db.Where("item_id IN ?", itemIDs).Find(&rows).Error
+	err := s.db.Where("active_item_id IN ?", itemIDs).Find(&rows).Error
 	return rows, err
+}
+
+func (s *Store) ViolationHistory(itemID uint) ([]supplydomain.Violation, error) {
+	var rows []supplydomain.Violation
+	err := s.db.Where("item_id = ?", itemID).Order("id DESC").Find(&rows).Error
+	return rows, err
+}
+
+func (s *Store) RevokeViolation(itemID, adminID uint, reason string, at time.Time) (bool, error) {
+	result := s.db.Model(&supplydomain.Violation{}).Where("active_item_id = ?", itemID).
+		Updates(map[string]any{"active_item_id": nil, "revoked_by": adminID, "revoke_reason": reason, "revoked_at": at.UTC()})
+	return result.RowsAffected == 1, result.Error
+}
+
+// BannedIdentities 直接由成品号保存的哈希与有效违规推导：清除凭据后哈希仍在，撤销违规后立即解除。
+func (s *Store) BannedIdentities(hashes []string) ([]string, error) {
+	var banned []string
+	for start := 0; start < len(hashes); start += claimLookupChunk {
+		chunk := hashes[start:min(start+claimLookupChunk, len(hashes))]
+		for _, column := range []string{"login_account_hash", "primary_email_hash"} {
+			var found []string
+			if err := s.db.Model(&supplydomain.Item{}).
+				Where(column+" IN ?", chunk).
+				Where("EXISTS (SELECT 1 FROM account_violations v WHERE v.active_item_id = account_items.id)").
+				Distinct().Pluck(column, &found).Error; err != nil {
+				return nil, err
+			}
+			banned = append(banned, found...)
+		}
+	}
+	return banned, nil
 }
 
 func (s *Store) ItemsByIDs(ids []uint) ([]supplydomain.Item, error) {
@@ -46,7 +77,7 @@ func (s *Store) accruable(deliveredBefore time.Time) *gorm.DB {
 		Where("(account_deliveries.status = ? OR (account_deliveries.status = ? AND account_deliveries.refund_kind = ?))",
 			supplydomain.DeliveryStatusActive, supplydomain.DeliveryStatusRefunded, supplydomain.RefundKindGoodwill).
 		Where("NOT EXISTS (SELECT 1 FROM supply_payables p WHERE p.delivery_id = account_deliveries.id)").
-		Where("NOT EXISTS (SELECT 1 FROM account_violations v WHERE v.item_id = account_deliveries.item_id)").
+		Where("NOT EXISTS (SELECT 1 FROM account_violations v WHERE v.active_item_id = account_deliveries.item_id)").
 		Where("NOT EXISTS (SELECT 1 FROM account_after_sales a WHERE a.open_delivery_id = account_deliveries.id AND a.in_warranty = ?)", true).
 		Where("NOT EXISTS (SELECT 1 FROM suppliers s WHERE s.id = account_deliveries.supplier_id AND s.builtin_key = ?)", supplydomain.SupplierBuiltinSelf)
 }

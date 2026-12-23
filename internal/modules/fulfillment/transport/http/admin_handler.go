@@ -24,6 +24,8 @@ var (
 	// ErrCredentialsUnavailable 表示成品号凭据仍然无法读取。
 	ErrCredentialsUnavailable = errors.New("credentials unavailable")
 	ErrReasonRequired         = errors.New("reason required")
+	// ErrSubstituteOutOfStock 表示违规号无货可换。
+	ErrSubstituteOutOfStock = errors.New("substitute out of stock")
 )
 
 // CreateManualInput 创建人工交付输入。
@@ -144,6 +146,8 @@ func (h *AdminHandler) AdminRedeliverAccounts(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.order_not_found", nil)
 		case errors.Is(err, ErrReservedAccountsLost):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.redeliver_reserved_lost", nil)
+		case errors.Is(err, ErrSubstituteOutOfStock):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.redeliver_out_of_stock", nil)
 		case errors.Is(err, ErrCredentialsUnavailable):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.redeliver_unreadable", nil)
 		case errors.Is(err, ErrReasonRequired):

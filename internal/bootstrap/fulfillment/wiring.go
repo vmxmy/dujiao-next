@@ -58,6 +58,7 @@ func mapFulfillmentTransportError(err error) error {
 		{fulfillmentapp.ErrOrderStatusInvalid, fulfillmenttransport.ErrOrderStatusInvalid},
 		{fulfillmentapp.ErrOrderNotFound, fulfillmenttransport.ErrOrderNotFound},
 		{fulfillmentapp.ErrReservedAccountsLost, fulfillmenttransport.ErrReservedAccountsLost},
+		{fulfillmentapp.ErrSubstituteOutOfStock, fulfillmenttransport.ErrSubstituteOutOfStock},
 		{fulfillmentapp.ErrCredentialsUnavailable, fulfillmenttransport.ErrCredentialsUnavailable},
 		{supplycontract.ErrReasonRequired, fulfillmenttransport.ErrReasonRequired},
 	} {

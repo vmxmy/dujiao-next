@@ -71,7 +71,12 @@ func (h *GuestHandler) ListGuestOrders(c *gin.Context) {
 			Total:     1,
 			TotalPage: 1,
 		}
-		response.SuccessWithPage(c, orderpresenter.NewOrderSummaryList([]orderdomain.Order{*order}), pagination)
+		shown, err := withHeldStatus(h.accounts, []orderdomain.Order{*order})
+		if err != nil {
+			ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+			return
+		}
+		response.SuccessWithPage(c, orderpresenter.NewOrderSummaryList(shown), pagination)
 		return
 	}
 
@@ -80,6 +85,10 @@ func (h *GuestHandler) ListGuestOrders(c *gin.Context) {
 	orders, total, err := h.orders.ListOrdersByGuestForTenant(tenantFromRequest(c), email, password, page, pageSize)
 	if err != nil {
 		respondGuestLookupError(c, err)
+		return
+	}
+	if orders, err = withHeldStatus(h.accounts, orders); err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
 		return
 	}
 	pagination := response.BuildPagination(page, pageSize, total)
@@ -107,7 +116,12 @@ func (h *GuestHandler) GetGuestOrderByOrderNo(c *gin.Context) {
 		respondGuestLookupError(c, err)
 		return
 	}
-	orderDetail := orderpresenter.NewOrderDetailTruncated(order)
+	shown, err := withHeldStatus(h.accounts, []orderdomain.Order{*order})
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		return
+	}
+	orderDetail := orderpresenter.NewOrderDetailTruncated(&shown[0])
 	enrichOrderWithAllowedChannels(h.payments, order, &orderDetail)
 	enrichOrderWithRefundRecords(h.refunds, order, &orderDetail)
 	response.Success(c, orderDetail)

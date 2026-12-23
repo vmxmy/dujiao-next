@@ -11,6 +11,7 @@ import (
 
 	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
+	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
 
 	"github.com/dujiao-next/internal/constants"
 )
@@ -174,6 +175,9 @@ func ReleaseRefundedAccounts(tx ordercontract.Transaction, orderID uint, now tim
 	for _, refunded := range append(order.Children, *order) {
 		if !hasAccountItem(refunded.Items) {
 			continue
+		}
+		if err := tx.AccountItems().ResolveHold(refunded.ID, supplydomain.HoldResolutionRefunded, now); err != nil {
+			return err
 		}
 		withdrawn, err := tx.CardSecrets().ReleaseAccountsByOrder(refunded.ID)
 		if err != nil {

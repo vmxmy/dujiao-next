@@ -18,11 +18,9 @@ import (
 	"github.com/dujiao-next/internal/shared/money"
 )
 
-// replacePickAttempts 是并发下单抢走候选库存时重新挑选的次数。
-const replacePickAttempts = 3
-
 // Orders 是售后需要的订单端口。
 type Orders interface {
+	GetByID(id uint) (*orderdomain.Order, error)
 	GetByIDs(ids []uint) ([]orderdomain.Order, error)
 	ListAdmin(filter ordercontract.ListFilter) ([]orderdomain.Order, int64, error)
 	WithinTransaction(fn func(ordercontract.Transaction) error) error
@@ -35,12 +33,15 @@ type Refunder interface {
 		prepare func(tx ordercontract.Transaction) (money.Amount, error),
 		settle func(tx ordercontract.Transaction, refunded money.Amount, recordID *uint) error,
 	) error
+	// RefundUndelivered 全额退回一个还没有交付的成品号订单。
+	RefundUndelivered(orderID uint, remark string, prepare func(tx ordercontract.Transaction) error) (*uint, error)
 	Refundable(orderID uint) (money.Amount, error)
 }
 
 // Accounts 是供货服务提供的凭据检查、证明文件加密与打码摘要。
 type Accounts interface {
 	EnsureDeliverable(store supplycontract.OrderItemStore, cardSecretIDs []uint) ([]supplydomain.Item, error)
+	LockAvailable(stock cardsecretcontract.Repository, productID, skuID uint, count int) ([]cardsecretdomain.Secret, error)
 	AlertUndeliverable(cardSecretIDs []uint)
 	SealProof(content []byte) (string, []byte, error)
 	OpenProof(contentType string, sealed []byte) (*supplycontract.ProofContent, error)
@@ -150,7 +151,7 @@ func (s *Service) Register(input RegisterInput) (uint, error) {
 		if !afterSale.InWarranty {
 			return nil
 		}
-		_, err = settlement.Withdraw(tx, delivery.ID, withdrawalOf(afterSale, input.AdminID, now))
+		_, err = settlement.Sync(tx, delivery.ID, changeOf(afterSale, input.AdminID, now))
 		return err
 	})
 	if err != nil {
@@ -187,9 +188,20 @@ func (s *Service) Replace(id, adminID uint, rawNote string) error {
 			return supplycontract.ErrItemNotFound
 		}
 		now := s.now()
-		cardID, err := takeReplacement(tx.CardSecrets(), *item, delivery.OrderID, now)
+		rows, err := s.accounts.LockAvailable(tx.CardSecrets(), item.ProductID, item.SKUID, 1)
 		if err != nil {
 			return err
+		}
+		if len(rows) == 0 {
+			return supplycontract.ErrReplaceOutOfStock
+		}
+		cardID := rows[0].ID
+		used, err := tx.CardSecrets().MarkUsed([]uint{cardID}, delivery.OrderID, now)
+		if err != nil {
+			return err
+		}
+		if used != 1 {
+			return supplycontract.ErrReplaceOutOfStock
 		}
 		picked = []uint{cardID}
 		items, err := s.accounts.EnsureDeliverable(store, picked)
@@ -228,11 +240,26 @@ func (s *Service) Replace(id, adminID uint, rawNote string) error {
 	return nil
 }
 
-// Refund 退回这个号的实付金额。kind 必须与是否在质保内一致：质保内为质保退款，质保外为客情退款。
-func (s *Service) Refund(id, adminID uint, kind, rawNote string) error {
-	note, err := requireText(rawNote)
+// RefundInput 是一次售后退款。Kind 必须与是否在质保内一致：质保内为质保退款，质保外为客情退款。
+type RefundInput struct {
+	ID      uint
+	AdminID uint
+	Kind    string
+	Reason  string
+	// NoReplaceReason 在质保内、还能换号且同规格有库存时必填。
+	NoReplaceReason string
+}
+
+// Refund 退回这个号的实付金额。
+func (s *Service) Refund(input RefundInput) error {
+	id, adminID, kind := input.ID, input.AdminID, input.Kind
+	note, err := requireText(input.Reason)
 	if err != nil {
 		return err
+	}
+	noReplaceReason := strings.TrimSpace(input.NoReplaceReason)
+	if utf8.RuneCountInString(noReplaceReason) > supplydomain.MaxReasonLength {
+		return supplycontract.ErrReasonTooLong
 	}
 	found, err := s.afterSaleByID(id)
 	if err != nil {
@@ -250,6 +277,15 @@ func (s *Service) Refund(id, adminID uint, kind, rawNote string) error {
 			if kind != refundKind(*afterSale) {
 				return money.Amount{}, supplycontract.ErrRefundKindMismatch
 			}
+			if noReplaceReason == "" {
+				replaceable, err := s.replaceable(tx, *afterSale, *delivery)
+				if err != nil {
+					return money.Amount{}, err
+				}
+				if replaceable {
+					return money.Amount{}, supplycontract.ErrNoReplaceReason
+				}
+			}
 			return delivery.PaidAmount, nil
 		},
 		func(tx ordercontract.Transaction, refunded money.Amount, record *uint) error {
@@ -265,6 +301,7 @@ func (s *Service) Refund(id, adminID uint, kind, rawNote string) error {
 			recordID = record
 			resolved := resolvedBy(*afterSale, supplydomain.AfterSaleStatusRefunded, note, adminID, now)
 			resolved.RefundKind, resolved.RefundAmount, resolved.RefundRecordID = kind, &refunded, record
+			resolved.NoReplaceReason = noReplaceReason
 			return resolve(store, resolved)
 		})
 	if err != nil {
@@ -307,7 +344,8 @@ func (s *Service) Reject(id, adminID uint, rawNote string) error {
 		if !afterSale.InWarranty {
 			return nil
 		}
-		return settlement.Restore(tx, *locked, withdrawalOf(*afterSale, adminID, now))
+		_, err = settlement.Sync(tx, locked.ID, changeOf(*afterSale, adminID, now))
+		return err
 	})
 }
 
@@ -340,32 +378,20 @@ func lockOpen(store supplycontract.Store, id uint) (*supplydomain.AfterSale, *su
 	return afterSale, delivery, nil
 }
 
-// takeReplacement 从同一规格的可售库存取一个号并直接标为该订单已用，与下单使用相同的行锁和条件更新。
-func takeReplacement(stock cardsecretcontract.Repository, item supplydomain.Item, orderID uint, now time.Time) (uint, error) {
-	for range replacePickAttempts {
-		rows, err := stock.ListAvailableByProductForUpdate(item.ProductID, item.SKUID, 1)
-		if err != nil {
-			return 0, err
-		}
-		if len(rows) > 0 && rows[0].Kind == cardsecretdomain.KindAccount {
-			used, err := stock.MarkUsed([]uint{rows[0].ID}, orderID, now)
-			if err != nil {
-				return 0, err
-			}
-			if used == 1 {
-				return rows[0].ID, nil
-			}
-		}
-		// 等锁期间候选行被别的订单取走时查询会返回空：还有库存就重新挑选，不能误报无货。
-		left, err := stock.CountAvailable(item.ProductID, item.SKUID)
-		if err != nil {
-			return 0, err
-		}
-		if left == 0 {
-			break
-		}
+// replaceable 判断此刻能否换号：质保内、不是已经换上的号，且同规格有可售库存。
+func (s *Service) replaceable(tx ordercontract.Transaction, afterSale supplydomain.AfterSale, delivery supplydomain.Delivery) (bool, error) {
+	if !afterSale.InWarranty || delivery.ReplacesID != nil {
+		return false, nil
 	}
-	return 0, supplycontract.ErrReplaceOutOfStock
+	item, err := tx.AccountItems().ItemByID(delivery.ItemID)
+	if err != nil {
+		return false, err
+	}
+	if item == nil {
+		return false, supplycontract.ErrItemNotFound
+	}
+	available, err := tx.CardSecrets().CountAvailable(item.ProductID, item.SKUID)
+	return available > 0, err
 }
 
 func (s *Service) seal(contents [][]byte) ([]supplydomain.Screenshot, error) {
@@ -402,10 +428,8 @@ func resolve(store supplycontract.AfterSaleStore, afterSale supplydomain.AfterSa
 	return nil
 }
 
-func withdrawalOf(afterSale supplydomain.AfterSale, adminID uint, at time.Time) settlement.Withdrawal {
-	return settlement.Withdrawal{
-		Cause: supplydomain.CauseAfterSale, Reason: fmt.Sprintf("after-sale #%d", afterSale.ID), AdminID: adminID, At: at,
-	}
+func changeOf(afterSale supplydomain.AfterSale, adminID uint, at time.Time) settlement.Change {
+	return settlement.Change{Reason: fmt.Sprintf("after-sale #%d", afterSale.ID), AdminID: adminID, At: at}
 }
 
 func refundKind(afterSale supplydomain.AfterSale) string {

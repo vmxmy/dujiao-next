@@ -39,6 +39,7 @@ type AdminService interface {
 	PublishItem(id uint) error
 	MarkItemViolation(id uint, input supplyapp.ViolationInput) (supplyapp.ViolationResult, error)
 	MarkBatchViolation(id uint, input supplyapp.ViolationInput) (supplyapp.ViolationResult, error)
+	RevokeViolation(id, adminID uint, reason string) error
 	DismissDelistRequest(id uint, reason string) error
 	RevealCredentials(input supplyapp.RevealInput) (map[string]string, error)
 	UploadProof(supplierID uint, content []byte) (uint, error)
@@ -275,6 +276,23 @@ func (h *AdminHandler) MarkItemViolation(c *gin.Context) {
 
 func (h *AdminHandler) MarkBatchViolation(c *gin.Context) {
 	h.markViolation(c, h.service.MarkBatchViolation)
+}
+
+// RevokeViolation 只限超级管理员：即使角色被授予了这条策略也拒绝。
+func (h *AdminHandler) RevokeViolation(c *gin.Context) {
+	adminID, id, ok := adminAndID(c)
+	if !ok {
+		return
+	}
+	if !ginutil.IsSuperAdmin(c) {
+		ginutil.RespondError(c, response.CodeForbidden, "error.supply_revoke_super_only", nil)
+		return
+	}
+	reason, ok := bindReason(c)
+	if !ok {
+		return
+	}
+	respondDone(c, h.service.RevokeViolation(id, adminID, reason))
 }
 
 func (h *AdminHandler) markViolation(c *gin.Context, mark func(id uint, input supplyapp.ViolationInput) (supplyapp.ViolationResult, error)) {

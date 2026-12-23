@@ -1,6 +1,10 @@
 package refund
 
 import (
+	"time"
+
+	"github.com/dujiao-next/internal/constants"
+	orderapp "github.com/dujiao-next/internal/modules/order/application"
 	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	"github.com/dujiao-next/internal/shared/money"
@@ -51,6 +55,48 @@ func (s *Service) RefundAccount(
 		}
 		return settle(tx, money.FromDecimal(amount), &record.ID)
 	})
+}
+
+// RefundUndelivered 在一个事务内全额退回一个还没有交付的成品号（子）订单，并放回它占用的号。
+// prepare 在订单锁定后、动账前执行，负责确认该订单可以这样退。返回退款记录编号；没有动账时为空。
+func (s *Service) RefundUndelivered(orderID uint, remark string, prepare func(tx ordercontract.Transaction) error) (*uint, error) {
+	var recordID *uint
+	err := s.RefundAccount(orderID, remark,
+		func(tx ordercontract.Transaction) (money.Amount, error) {
+			if err := prepare(tx); err != nil {
+				return money.Amount{}, err
+			}
+			if err := orderapp.EnsureNoDeliveredAccounts(tx, orderID); err != nil {
+				return money.Amount{}, err
+			}
+			order, err := tx.Orders().GetByID(orderID)
+			if err != nil {
+				return money.Amount{}, err
+			}
+			return order.TotalAmount, nil
+		},
+		func(tx ordercontract.Transaction, _ money.Amount, record *uint) error {
+			recordID = record
+			return closeRefundedOrder(tx, orderID, time.Now())
+		})
+	return recordID, err
+}
+
+// closeRefundedOrder 处理没有可退金额的订单（例如优惠后实付为 0）：动账流程不会改状态，也不会放回占用的号。
+func closeRefundedOrder(tx ordercontract.Transaction, orderID uint, now time.Time) error {
+	order, err := tx.Orders().GetByID(orderID)
+	if err != nil || order.Status == constants.OrderStatusRefunded {
+		return err
+	}
+	if err := tx.Orders().UpdateStatus(orderID, constants.OrderStatusRefunded, map[string]interface{}{"updated_at": now}); err != nil {
+		return ErrOrderUpdateFailed
+	}
+	if order.ParentID != nil {
+		if _, err := orderapp.SyncParentStatus(tx.Orders(), *order.ParentID, now); err != nil {
+			return ErrOrderUpdateFailed
+		}
+	}
+	return orderapp.ReleaseRefundedAccounts(tx, orderID, now)
 }
 
 // Refundable 返回订单还能退的金额，供售后页面预览。
