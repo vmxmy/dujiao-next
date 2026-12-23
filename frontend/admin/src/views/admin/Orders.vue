@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -56,23 +56,14 @@ const showDetail = ref(false)
 const showFulfillmentModal = ref(false)
 const selectedOrder = ref<AdminOrder | null>(null)
 const fulfillmentParentId = ref<number | null>(null)
-const maxRefundDays = ref(30)
 const authStore = useAdminAuthStore()
+const canChangeOrderStatus = computed(() => authStore.hasPermission('PATCH:/admin/orders/:id'))
 const route = useRoute()
 const { t, locale } = useI18n()
 const userDetailLink = (userId: number) => adminUrl(`/users/${userId}`)
 
 const itemSkuLabel = (item: AdminOrderItem & Record<string, unknown>) =>
   formatSkuDisplayLabel((item as any)?.sku_snapshot, locale.value)
-
-const normalizeMaxRefundDays = (raw: unknown) => {
-  const parsed = Number(raw)
-  if (!Number.isFinite(parsed)) return 30
-  const normalized = Math.trunc(parsed)
-  if (normalized < 0) return 30
-  if (normalized > 3650) return 3650
-  return normalized
-}
 
 const normalizeFilterValue = (value: string) => (value === '__all__' ? '' : value)
 
@@ -123,16 +114,6 @@ const fetchOrders = async (page = 1, options: ListFetchOptions = {}) => {
   }
 }
 
-const fetchRefundConfig = async () => {
-  if (!authStore.hasPermission('GET:/admin/settings')) return
-  try {
-    const res = await adminAPI.getSettings({ key: 'order_config' })
-    maxRefundDays.value = normalizeMaxRefundDays(res.data?.data?.max_refund_days)
-  } catch {
-    maxRefundDays.value = 30
-  }
-}
-
 const handleSearch = () => {
   fetchOrders(1)
 }
@@ -156,7 +137,7 @@ const changePageSize = (size: number) => {
 }
 
 const canUpdateStatus = (order: AdminOrder) => {
-  if (!order) return false
+  if (!order || !canChangeOrderStatus.value) return false
   return order.status !== 'completed' && order.status !== 'canceled' && order.status !== 'partially_refunded' && order.status !== 'refunded'
 }
 
@@ -168,8 +149,10 @@ const updateStatus = async (order: AdminOrder) => {
   fetchOrders(pagination.value.page)
 }
 
+const canMarkCompleted = (order: AdminOrder) => canChangeOrderStatus.value && order.status === 'delivered'
+
 const markCompleted = async (order: AdminOrder) => {
-  if (!order || order.status !== 'delivered') return
+  if (!canMarkCompleted(order)) return
   await adminAPI.updateOrderStatus(order.id, { status: 'completed' })
   fetchOrders(pagination.value.page)
 }
@@ -242,7 +225,6 @@ onMounted(() => {
   const initialUserId = toQueryText(route.query.user_id)
   filters.userId = initialUserId
 
-  fetchRefundConfig()
   fetchOrders()
 
   const orderId = Number(route.query.order_id)
@@ -447,7 +429,7 @@ watch(
                 <Button v-if="canCreateFulfillment(order)" size="xs" variant="secondary" @click="openFulfillment(order)">
                   {{ t('admin.orders.fulfillmentCreate') }}
                 </Button>
-                <Button v-if="order.status === 'delivered'" size="xs" variant="outline" @click="markCompleted(order)">
+                <Button v-if="canMarkCompleted(order)" size="xs" variant="outline" @click="markCompleted(order)">
                   {{ t('admin.orders.markCompleted') }}
                 </Button>
                 <Button size="xs" variant="outline" @click="openDetail(order)">
@@ -474,7 +456,6 @@ watch(
       :model-value="showDetail"
       :order="selectedOrder"
       site-currency=""
-      :max-refund-days="maxRefundDays"
       @update:model-value="handleDetailClose"
       @refresh="refresh"
       @open-fulfillment="handleDetailOpenFulfillment"

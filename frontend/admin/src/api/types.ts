@@ -212,6 +212,8 @@ export interface AdminOrder {
   user_email?: string
   // 订单详情接口返回：退款时是否按比例冲回成本（仪表盘统计口径）
   refund_reverses_cost?: boolean
+  /** 订单详情接口只返回给有退款权限的管理员；0 表示不限。 */
+  max_refund_days?: number
 }
 
 export interface AdminUserOAuthIdentity {

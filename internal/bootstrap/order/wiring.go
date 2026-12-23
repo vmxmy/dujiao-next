@@ -26,6 +26,7 @@ func New(c *container.Container) Handlers {
 			orderAdminPaymentAdapter{payments: c.PaymentStore},
 			orderAdminPaymentChannelAdapter{channels: c.PaymentChannelStore},
 			orderAdminAccountingAdapter{settings: c.SettingService},
+			orderAdminRefundPolicyAdapter{authz: c.AuthzService, settings: c.SettingService},
 			c.SupplyService,
 		),
 		AdminRefund: NewAdminRefundHandler(c),
