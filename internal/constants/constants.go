@@ -392,6 +392,7 @@ const (
 	TaskOrderTimeoutCancel          = "order:timeout_cancel"
 	TaskWalletRechargeExpire        = "wallet_recharge:timeout_expire"
 	TaskNotificationDispatch        = "notification:dispatch"
+	TaskNotificationDelivery        = "notification:deliver"
 	TaskAffiliateConfirmCommissions = "affiliate:confirm_commissions"
 	TaskAffiliateOrderPaid          = "affiliate:order_paid"
 	TaskResellerConfirmLedger       = "reseller:confirm_ledger"

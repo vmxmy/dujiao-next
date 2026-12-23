@@ -7,6 +7,7 @@ import (
 	"github.com/dujiao-next/internal/cache"
 	"github.com/dujiao-next/internal/constants"
 	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
+	settingsmessaging "github.com/dujiao-next/internal/modules/settings/schema/messaging"
 	ginutil "github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
 	"github.com/dujiao-next/internal/shared/jsonmap"
@@ -50,6 +51,9 @@ func (h *AdminHandler) Get(c *gin.Context) {
 	if value == nil {
 		response.Success(c, gin.H{})
 		return
+	}
+	if key == constants.SettingKeySMTPConfig {
+		value = settingsmessaging.RedactStoredSMTPSetting(value)
 	}
 
 	response.Success(c, value)

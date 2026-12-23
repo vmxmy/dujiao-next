@@ -45,6 +45,7 @@ type OrderStatusEmailInput struct {
 
 type DispatchQueue interface {
 	EnqueueNotificationDispatch(payload queue.NotificationDispatchPayload, maxRetry int) error
+	EnqueueNotificationDelivery(payload queue.NotificationDeliveryPayload, deliveryID string, maxRetry int) error
 }
 
 type DashboardAlertReader interface {
@@ -63,6 +64,7 @@ type FeishuSender interface {
 
 type LogRepository interface {
 	Create(log *domain.NotificationLog) error
+	UpdateResult(id uint, status, errorMessage string) error
 	ListAdmin(filter LogListFilter) ([]domain.NotificationLog, int64, error)
 }
 

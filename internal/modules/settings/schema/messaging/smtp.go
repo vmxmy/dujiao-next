@@ -7,11 +7,21 @@ import (
 	"strings"
 
 	"github.com/dujiao-next/internal/config"
+	"github.com/dujiao-next/internal/crypto"
 	settingsvalue "github.com/dujiao-next/internal/modules/settings/schema/value"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 )
 
-var ErrSMTPConfigInvalid = errors.New("smtp config invalid")
+var (
+	ErrSMTPConfigInvalid = errors.New("smtp config invalid")
+	// ErrSMTPPasswordUnreadable 表示已保存的 SMTP 密码无法解密，通常是 app.secret_key 被更换。
+	ErrSMTPPasswordUnreadable = errors.New("stored smtp password cannot be decrypted, check app.secret_key or save the password again")
+)
+
+const (
+	smtpPasswordKey          = "password"
+	smtpPasswordEncryptedKey = "password_encrypted"
+)
 
 // SMTPVerifyCodeSetting SMTP 验证码相关配置。
 type SMTPVerifyCodeSetting struct {
@@ -28,6 +38,7 @@ type SMTPSetting struct {
 	Port                     int                   `json:"port"`
 	Username                 string                `json:"username"`
 	Password                 string                `json:"password"`
+	PasswordError            error                 `json:"-"`
 	From                     string                `json:"from"`
 	FromName                 string                `json:"from_name"`
 	UseTLS                   bool                  `json:"use_tls"`
@@ -149,15 +160,16 @@ func ValidateSMTPSetting(setting SMTPSetting) error {
 func SMTPSettingToConfig(setting SMTPSetting) config.EmailConfig {
 	normalized := NormalizeSMTPSetting(setting)
 	return config.EmailConfig{
-		Enabled:  normalized.Enabled,
-		Host:     normalized.Host,
-		Port:     normalized.Port,
-		Username: normalized.Username,
-		Password: normalized.Password,
-		From:     normalized.From,
-		FromName: normalized.FromName,
-		UseTLS:   normalized.UseTLS,
-		UseSSL:   normalized.UseSSL,
+		Enabled:       normalized.Enabled,
+		Host:          normalized.Host,
+		Port:          normalized.Port,
+		Username:      normalized.Username,
+		Password:      normalized.Password,
+		From:          normalized.From,
+		FromName:      normalized.FromName,
+		UseTLS:        normalized.UseTLS,
+		UseSSL:        normalized.UseSSL,
+		PasswordError: normalized.PasswordError,
 		VerifyCode: config.VerifyCodeConfig{
 			ExpireMinutes:       normalized.VerifyCode.ExpireMinutes,
 			SendIntervalSeconds: normalized.VerifyCode.SendIntervalSeconds,
@@ -167,15 +179,70 @@ func SMTPSettingToConfig(setting SMTPSetting) config.EmailConfig {
 	}
 }
 
-// EncodeSMTPSetting 将 SMTP 设置编码为 settings 表结构。
-func EncodeSMTPSetting(setting SMTPSetting) jsonmap.JSON {
+// EncryptStoredSMTPPassword 返回把明文密码换成密文后的 settings 记录；没有明文密码时 changed 为 false。
+func EncryptStoredSMTPPassword(raw jsonmap.JSON, encryptionKey []byte) (encrypted jsonmap.JSON, changed bool, err error) {
+	password := plainSMTPPassword(raw)
+	if password == "" {
+		return raw, false, nil
+	}
+	ciphertext, err := crypto.Encrypt(encryptionKey, password)
+	if err != nil {
+		return nil, false, fmt.Errorf("encrypt smtp password: %w", err)
+	}
+	next := withoutSMTPPassword(raw)
+	next[smtpPasswordEncryptedKey] = ciphertext
+	return next, true, nil
+}
+
+// RedactStoredSMTPSetting 返回不含密码及其密文的 settings 记录。
+func RedactStoredSMTPSetting(raw jsonmap.JSON) jsonmap.JSON {
+	return withoutSMTPPassword(raw)
+}
+
+func plainSMTPPassword(raw jsonmap.JSON) string {
+	password, _ := raw[smtpPasswordKey].(string)
+	return strings.TrimSpace(password)
+}
+
+func withoutSMTPPassword(raw jsonmap.JSON) jsonmap.JSON {
+	next := make(jsonmap.JSON, len(raw))
+	for key, value := range raw {
+		if key != smtpPasswordKey && key != smtpPasswordEncryptedKey {
+			next[key] = value
+		}
+	}
+	return next
+}
+
+// decodeSMTPPassword 依次读取尚未迁移的明文、密文，两者都没有时沿用 fallback。
+func decodeSMTPPassword(raw jsonmap.JSON, fallback string, encryptionKey []byte) (string, error) {
+	if password := plainSMTPPassword(raw); password != "" {
+		return password, nil
+	}
+	stored, encrypted := raw[smtpPasswordEncryptedKey]
+	if !encrypted {
+		if _, cleared := raw[smtpPasswordKey]; cleared {
+			return "", nil
+		}
+		return fallback, nil
+	}
+	ciphertext, _ := stored.(string)
+	password, err := crypto.Decrypt(encryptionKey, ciphertext)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrSMTPPasswordUnreadable, err)
+	}
+	return password, nil
+}
+
+// EncodeSMTPSetting 将 SMTP 设置编码为 settings 表结构，密码只以密文写入。
+func EncodeSMTPSetting(setting SMTPSetting, encryptionKey []byte) (jsonmap.JSON, error) {
 	normalized := NormalizeSMTPSetting(setting)
-	return jsonmap.JSON{
+	encoded, _, err := EncryptStoredSMTPPassword(jsonmap.JSON{
 		"enabled":                    normalized.Enabled,
 		"host":                       normalized.Host,
 		"port":                       normalized.Port,
 		"username":                   normalized.Username,
-		"password":                   normalized.Password,
+		smtpPasswordKey:              normalized.Password,
 		"from":                       normalized.From,
 		"from_name":                  normalized.FromName,
 		"use_tls":                    normalized.UseTLS,
@@ -187,7 +254,8 @@ func EncodeSMTPSetting(setting SMTPSetting) jsonmap.JSON {
 			"max_attempts":          normalized.VerifyCode.MaxAttempts,
 			"length":                normalized.VerifyCode.Length,
 		},
-	}
+	}, encryptionKey)
+	return encoded, err
 }
 
 // MaskSMTPSettingForAdmin 返回脱敏后的 SMTP 设置。
@@ -200,6 +268,7 @@ func MaskSMTPSettingForAdmin(setting SMTPSetting) jsonmap.JSON {
 		"username":                   normalized.Username,
 		"password":                   "",
 		"has_password":               normalized.Password != "",
+		"password_unreadable":        normalized.PasswordError != nil,
 		"from":                       normalized.From,
 		"from_name":                  normalized.FromName,
 		"use_tls":                    normalized.UseTLS,
@@ -214,8 +283,8 @@ func MaskSMTPSettingForAdmin(setting SMTPSetting) jsonmap.JSON {
 	}
 }
 
-// DecodeSMTPSetting 从持久化 JSON 解码，并对缺失字段使用 fallback。
-func DecodeSMTPSetting(raw jsonmap.JSON, fallback SMTPSetting) SMTPSetting {
+// DecodeSMTPSetting 从持久化 JSON 解码，并对缺失字段使用 fallback；密码无法解密时留空并写入 PasswordError。
+func DecodeSMTPSetting(raw jsonmap.JSON, fallback SMTPSetting, encryptionKey []byte) SMTPSetting {
 	next := fallback
 	if raw == nil {
 		return next
@@ -239,11 +308,7 @@ func DecodeSMTPSetting(raw jsonmap.JSON, fallback SMTPSetting) SMTPSetting {
 			next.Username = text
 		}
 	}
-	if value, exists := raw["password"]; exists {
-		if text, ok := value.(string); ok {
-			next.Password = text
-		}
-	}
+	next.Password, next.PasswordError = decodeSMTPPassword(raw, fallback.Password, encryptionKey)
 	if value, exists := raw["from"]; exists {
 		if text, ok := value.(string); ok {
 			next.From = text
@@ -311,6 +376,7 @@ func ApplySMTPSettingPatch(current SMTPSetting, patch SMTPSettingPatch) (SMTPSet
 		password := strings.TrimSpace(*patch.Password)
 		if password != "" {
 			next.Password = password
+			next.PasswordError = nil
 		}
 	}
 	if patch.From != nil {
@@ -341,6 +407,10 @@ func ApplySMTPSettingPatch(current SMTPSetting, patch SMTPSettingPatch) (SMTPSet
 		if patch.VerifyCode.Length != nil {
 			next.VerifyCode.Length = *patch.VerifyCode.Length
 		}
+	}
+
+	if next.PasswordError != nil {
+		return SMTPSetting{}, next.PasswordError
 	}
 
 	normalized := NormalizeSMTPSetting(next)

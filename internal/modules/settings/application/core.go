@@ -2,6 +2,7 @@ package settingsapp
 
 import (
 	"github.com/dujiao-next/internal/config"
+	"github.com/dujiao-next/internal/crypto"
 	settingscontract "github.com/dujiao-next/internal/modules/settings/contract"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 )
@@ -12,6 +13,7 @@ type Service struct {
 	registry              Registry
 	defaultOrderConfig    config.OrderConfig
 	hasDefaultOrderConfig bool
+	encryptionKey         []byte
 }
 
 // UpdateResult 包含持久化后的设置值及其声明式外部影响。
@@ -41,6 +43,13 @@ func NewService(repo settingscontract.Store, defaultOrderConfig ...config.OrderC
 		service.hasDefaultOrderConfig = true
 	}
 	return service
+}
+
+// WithSecretKey 返回使用 app.secret_key 加解密敏感设置的服务；未设置密钥时保存这类设置会报错。
+func (s *Service) WithSecretKey(appSecretKey string) *Service {
+	next := *s
+	next.encryptionKey = crypto.DeriveKey(appSecretKey)
+	return &next
 }
 
 // GetByKey 获取设置原始 JSON；不存在时返回 nil。

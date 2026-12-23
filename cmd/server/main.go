@@ -150,6 +150,9 @@ func main() {
 	if err := databasemigrations.AutoMigrate(); err != nil {
 		stdLog.Fatalf("数据库迁移失败: %v", err)
 	}
+	if err := databasemigrations.EncryptStoredSMTPPassword(cfg.App.SecretKey); err != nil {
+		stdLog.Fatalf("加密已保存的 SMTP 密码失败: %v", err)
+	}
 
 	// 初始化默认管理员账号
 	if generated, err := adminapplication.InitDefaultAdmin(adminstore.New(gormdb.DB), defaultAdminUser, defaultAdminPass); err != nil {

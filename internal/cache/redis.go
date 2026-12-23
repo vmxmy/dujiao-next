@@ -190,6 +190,18 @@ func SetNX(ctx context.Context, key string, value interface{}, ttl time.Duration
 	return true, nil
 }
 
+var claimScript = redis.NewScript(`if redis.call("set", KEYS[1], ARGV[1], "NX", "PX", ARGV[2]) then return 1 end if redis.call("get", KEYS[1]) == ARGV[1] then return 1 end return 0`)
+
+// Claim 为 owner 占用一个键：键空闲或已被同一 owner 占用时返回 true，不延长原有期限。
+// 占用者崩溃后用同一 owner 重试仍能继续，其他 owner 在期限内会被拒绝。Redis 未启用时总是返回 true。
+func Claim(ctx context.Context, key, owner string, ttl time.Duration) (bool, error) {
+	if !Enabled() {
+		return true, nil
+	}
+	claimed, err := claimScript.Run(ctx, redisClient, []string{buildKey(key)}, owner, ttl.Milliseconds()).Int()
+	return claimed == 1, err
+}
+
 func buildKey(key string) string {
 	trimmed := strings.TrimSpace(key)
 	if trimmed == "" {

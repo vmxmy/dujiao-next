@@ -232,6 +232,7 @@ const smtpData = reactive({
   username: '',
   password: '',
   has_password: false,
+  password_unreadable: false,
   from: '',
   from_name: '',
   use_tls: true,
@@ -487,6 +488,7 @@ const fetchSettings = async () => {
       smtpData.username = String(smtp.username || '')
       smtpData.password = ''
       smtpData.has_password = !!smtp.has_password
+      smtpData.password_unreadable = !!smtp.password_unreadable
       smtpData.from = String(smtp.from || '')
       smtpData.from_name = String(smtp.from_name || '')
       smtpData.use_tls = !!smtp.use_tls

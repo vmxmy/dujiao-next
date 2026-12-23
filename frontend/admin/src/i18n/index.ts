@@ -3901,6 +3901,7 @@ const messages = {
           passwordPlaceholder: '留空表示保持不变',
           passwordHintKeep: '当前已存在密码，留空将保持不变',
           passwordHintEmpty: '当前尚未配置密码',
+          passwordUnreadable: '已保存的密码无法解密，邮件无法发送。请重新填写密码并保存。',
           from: '发件邮箱',
           fromPlaceholder: '如 no-reply[at]example.com',
           fromName: '发件人名称',
@@ -4067,6 +4068,7 @@ const messages = {
             status: {
               success: '成功',
               failed: '失败',
+              finalFailed: '最终失败（不再重试）',
             },
             type: {
               live: '真实发送',
@@ -9174,6 +9176,7 @@ const messages = {
           passwordPlaceholder: '留空表示保持不變',
           passwordHintKeep: '目前已存在密碼，留空將保持不變',
           passwordHintEmpty: '目前尚未配置密碼',
+          passwordUnreadable: '已儲存的密碼無法解密，郵件無法發送。請重新填寫密碼並儲存。',
           from: '寄件郵箱',
           fromPlaceholder: '例如 no-reply[at]example.com',
           fromName: '寄件者名稱',
@@ -9340,6 +9343,7 @@ const messages = {
             status: {
               success: '成功',
               failed: '失敗',
+              finalFailed: '最終失敗（不再重試）',
             },
             type: {
               live: '真實發送',
@@ -14447,6 +14451,7 @@ const messages = {
           passwordPlaceholder: 'Leave blank to keep current password',
           passwordHintKeep: 'Password is already configured. Leave blank to keep it.',
           passwordHintEmpty: 'No SMTP password configured yet.',
+          passwordUnreadable: 'The saved password cannot be decrypted, so email cannot be sent. Enter the password again and save.',
           from: 'From email',
           fromPlaceholder: 'e.g. no-reply[at]example.com',
           fromName: 'From name',
@@ -14613,6 +14618,7 @@ const messages = {
             status: {
               success: 'Success',
               failed: 'Failed',
+              finalFailed: 'Final failure (no more retries)',
             },
             type: {
               live: 'Live send',

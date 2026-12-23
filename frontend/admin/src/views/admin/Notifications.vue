@@ -285,6 +285,7 @@ const notificationSceneLabel = (value: string) => {
 
 const notificationLogStatusLabel = (value: string) => {
   if (value === 'success') return t('admin.settings.notification.logs.status.success')
+  if (value === 'final_failed') return t('admin.settings.notification.logs.status.finalFailed')
   return t('admin.settings.notification.logs.status.failed')
 }
 
@@ -443,6 +444,7 @@ onMounted(async () => {
             <SelectItem value="__all__">{{ t('admin.settings.notification.logs.filters.allStatuses') }}</SelectItem>
             <SelectItem value="success">{{ t('admin.settings.notification.logs.status.success') }}</SelectItem>
             <SelectItem value="failed">{{ t('admin.settings.notification.logs.status.failed') }}</SelectItem>
+            <SelectItem value="final_failed">{{ t('admin.settings.notification.logs.status.finalFailed') }}</SelectItem>
           </SelectContent>
         </Select>
         <Select v-model="notificationLogFilters.eventType" @update:modelValue="handleNotificationLogSearch">

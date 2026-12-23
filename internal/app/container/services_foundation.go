@@ -45,7 +45,7 @@ func (c *Container) initPolicyAndSettingServices() {
 		panic(err)
 	}
 
-	c.SettingService = settingsapp.NewService(c.SettingRepo, c.Config.Order)
+	c.SettingService = settingsapp.NewService(c.SettingRepo, c.Config.Order).WithSecretKey(c.Config.App.SecretKey)
 	c.EmailBrandResolver = mailbrandwiring.New(c.SettingService, c.ResellerStore)
 	c.ResellerDomainResolver = reseller.NewDomainResolver(c.ResellerStore, c.Config.Reseller)
 	c.ResellerPricingResolver = orderapp.NewResellerPricingResolver(c.ResellerStore)
@@ -70,6 +70,9 @@ func (c *Container) loadRuntimeSettings() {
 		logger.Warnw("provider_load_smtp_setting_failed", "error", err)
 	} else {
 		c.Config.Email = settingsmessaging.SMTPSettingToConfig(smtpSetting)
+		if smtpSetting.PasswordError != nil {
+			logger.Errorw("provider_smtp_password_unreadable", "error", smtpSetting.PasswordError)
+		}
 	}
 
 	captchaSetting, err := c.SettingService.GetCaptchaSetting(c.Config.Captcha)

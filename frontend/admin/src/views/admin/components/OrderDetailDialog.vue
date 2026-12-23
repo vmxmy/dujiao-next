@@ -88,6 +88,7 @@ const canViewSupplyItem = computed(() => authStore.hasPermission('GET:/admin/sup
 const canRedeliver = computed(() => authStore.hasPermission('POST:/admin/orders/:id/redeliver-accounts'))
 const canViewProcurement = computed(() => authStore.hasPermission('GET:/admin/procurement-orders'))
 const hasWalletRefundPermission = computed(() => authStore.hasPermission('POST:/admin/orders/:id/refund-to-wallet'))
+const hasFulfillmentPermission = computed(() => authStore.hasPermission('POST:/admin/fulfillments'))
 const hasManualConfirmPermission = computed(() => authStore.hasPermission('POST:/admin/orders/:id/manual-confirm-payment'))
 const hasManualRefundPermission = computed(() => authStore.hasPermission('POST:/admin/orders/:id/manual-refund'))
 const afterSaleLink = (id: number) => adminUrl(`/account-after-sales?id=${id}`)
@@ -223,7 +224,7 @@ const orderPaymentMethodLabel = (order: AdminOrder) => {
 }
 
 const canCreateFulfillment = (order: AdminOrder | null) => {
-  if (!order) return false
+  if (!order || !hasFulfillmentPermission.value) return false
   if (order.fulfillment) return false
   if (order.parent_id == null && Array.isArray(order.children) && order.children.length > 0) return false
   if (Array.isArray(order.items) && order.items.length > 0 && !order.items.every((item: AdminOrderItem) => item.fulfillment_type === 'manual')) {

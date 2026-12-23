@@ -10,7 +10,7 @@ import (
 	"github.com/dujiao-next/internal/queue"
 )
 
-func (s *Service) dispatchExceptionAlertCheck(ctx context.Context, setting settingsmessaging.NotificationCenterSetting, payload queue.NotificationDispatchPayload) error {
+func (s *Service) dispatchExceptionAlertCheck(ctx context.Context, taskID string, setting settingsmessaging.NotificationCenterSetting, payload queue.NotificationDispatchPayload) error {
 	if s.dashboardSvc == nil || s.settingService == nil {
 		return nil
 	}
@@ -26,14 +26,14 @@ func (s *Service) dispatchExceptionAlertCheck(ctx context.Context, setting setti
 		return err
 	}
 	for _, itemPayload := range format.BuildInventoryAlertDispatchPayloads(setting, dashboardSetting, payload, inventoryAlerts) {
-		allowed, intervalErr := acquireInventoryAlertInterval(ctx, setting.InventoryAlertIntervalSeconds, itemPayload)
+		allowed, intervalErr := acquireInventoryAlertInterval(ctx, taskID, setting.InventoryAlertIntervalSeconds, itemPayload)
 		if intervalErr != nil {
 			logger.Warnw("notification_inventory_alert_interval_failed", "error", intervalErr)
 		}
 		if intervalErr == nil && !allowed {
 			continue
 		}
-		if err := s.dispatchSingleEvent(ctx, setting, itemPayload); err != nil && firstErr == nil {
+		if err := s.dispatchSingleEvent(ctx, taskID, setting, itemPayload); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -46,14 +46,14 @@ func (s *Service) dispatchExceptionAlertCheck(ctx context.Context, setting setti
 	}
 
 	for _, itemPayload := range format.BuildPaymentOrderAlertDispatchPayloads(setting, dashboardSetting, payload, paymentOrderCounts) {
-		allowed, intervalErr := acquirePaymentOrderAlertInterval(ctx, setting.PaymentOrderAlertIntervalSeconds, itemPayload)
+		allowed, intervalErr := acquirePaymentOrderAlertInterval(ctx, taskID, setting.PaymentOrderAlertIntervalSeconds, itemPayload)
 		if intervalErr != nil {
 			logger.Warnw("notification_payment_order_alert_interval_failed", "error", intervalErr)
 		}
 		if intervalErr == nil && !allowed {
 			continue
 		}
-		if err := s.dispatchSingleEvent(ctx, setting, itemPayload); err != nil && firstErr == nil {
+		if err := s.dispatchSingleEvent(ctx, taskID, setting, itemPayload); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}

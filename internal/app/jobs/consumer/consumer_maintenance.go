@@ -32,7 +32,11 @@ func (c *Consumer) handleNotificationDispatch(ctx context.Context, task *asynq.T
 		logger.Debugw("worker_notification_dispatch_skip_empty_event")
 		return nil
 	}
-	if err := c.NotificationService.Dispatch(ctx, payload); err != nil {
+	taskID, ok := asynq.GetTaskID(ctx)
+	if !ok {
+		return errors.New("notification dispatch requires a queue task id")
+	}
+	if err := c.NotificationService.Dispatch(ctx, taskID, payload); err != nil {
 		logger.Warnw("worker_notification_dispatch_failed",
 			"event_type", payload.EventType,
 			"biz_type", payload.BizType,
@@ -42,6 +46,22 @@ func (c *Consumer) handleNotificationDispatch(ctx context.Context, task *asynq.T
 		return err
 	}
 	return nil
+}
+
+// handleNotificationDelivery 处理单个收件人的通知投递，失败时返回错误交由队列重试。
+func (c *Consumer) handleNotificationDelivery(ctx context.Context, task *asynq.Task) error {
+	if c == nil || task == nil || c.NotificationService == nil {
+		logger.Warnw("worker_notification_delivery_skip_nil")
+		return nil
+	}
+	var payload queue.NotificationDeliveryPayload
+	if err := json.Unmarshal(task.Payload(), &payload); err != nil {
+		logger.Warnw("worker_notification_delivery_unmarshal_failed", "error", err)
+		return err
+	}
+	retried, _ := asynq.GetRetryCount(ctx)
+	maxRetry, _ := asynq.GetMaxRetry(ctx)
+	return c.NotificationService.Deliver(ctx, payload, retried >= maxRetry)
 }
 
 // handleAffiliateOrderPaid 重试支付后失败的佣金创建；返回错误交由队列按退避重试。

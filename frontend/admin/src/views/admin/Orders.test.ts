@@ -84,6 +84,20 @@ describe('订单详情按权限加载', () => {
   })
 
   it.each([
+    { auth: { isSuper: false, permissions: SUPPORT_PERMISSIONS }, visible: true },
+    { auth: { isSuper: false, permissions: FINANCE_PERMISSIONS }, visible: false },
+  ])('交付录入只给有权限的管理员：$visible', async ({ auth, visible }) => {
+    const paid = { ...order, id: 2 }
+    const parent = { ...order, children: [{ ...order, id: 3, parent_id: 1, items: [{ id: 1, fulfillment_type: 'manual' }] }] }
+    vi.mocked(adminAPI.getOrders).mockResolvedValue({ data: { data: [paid] } } as never)
+    vi.mocked(adminAPI.getOrder).mockResolvedValue({ data: { data: parent } } as never)
+    await openOrderDetail(auth)
+
+    const buttons = buttonLabels().filter((label) => label === t('admin.orders.fulfillmentCreate'))
+    expect(buttons).toHaveLength(visible ? 2 : 0)
+  })
+
+  it.each([
     { maxRefundDays: 0, paidDaysAgo: 400, refundable: true },
     { maxRefundDays: 60, paidDaysAgo: 45, refundable: true },
     { maxRefundDays: 7, paidDaysAgo: 10, refundable: false },

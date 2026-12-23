@@ -28,6 +28,7 @@ func TestWorkerConsumerIsSplitByJobDomain(t *testing.T) {
 		"localizedInstructionsText":         "consumer_order.go",
 		"buildOrderFulfillmentEmailPayload": "consumer_order.go",
 		"handleNotificationDispatch":        "consumer_maintenance.go",
+		"handleNotificationDelivery":        "consumer_maintenance.go",
 		"handleAffiliateConfirmCommissions": "consumer_maintenance.go",
 		"handleResellerConfirmLedger":       "consumer_maintenance.go",
 		"handleReconciliationRun":           "consumer_maintenance.go",
