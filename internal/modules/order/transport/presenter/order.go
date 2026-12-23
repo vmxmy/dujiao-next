@@ -169,6 +169,7 @@ type OrderItemResp struct {
 	PromotionDiscountAmount  money.Amount      `json:"promotion_discount_amount"`
 	WholesaleDiscountAmount  money.Amount      `json:"wholesale_discount_amount"`
 	FulfillmentType          string            `json:"fulfillment_type"`
+	IsAccount                bool              `json:"is_account"`
 	ManualFormSchemaSnapshot jsonmap.JSON      `json:"manual_form_schema_snapshot"`
 	ManualFormSubmission     jsonmap.JSON      `json:"manual_form_submission"`
 	// Instructions 交付使用说明（多语言 raw JSON，与 Title 字段契约一致，由前端按 locale 解析）。
@@ -196,6 +197,7 @@ func newOrderItemResp(item *orderdomain.OrderItem) OrderItemResp {
 		PromotionDiscountAmount:  item.PromotionDiscount,
 		WholesaleDiscountAmount:  item.WholesaleDiscount,
 		FulfillmentType:          ft,
+		IsAccount:                item.IsAccount,
 		ManualFormSchemaSnapshot: item.ManualFormSchemaSnapshotJSON,
 		ManualFormSubmission:     item.ManualFormSubmissionJSON,
 		Instructions:             item.InstructionsJSON,
@@ -205,12 +207,14 @@ func newOrderItemResp(item *orderdomain.OrderItem) OrderItemResp {
 
 // FulfillmentResp 交付记录响应
 type FulfillmentResp struct {
-	Type             string       `json:"type"`
-	Status           string       `json:"status"`
-	Payload          string       `json:"payload"`
-	PayloadLineCount int          `json:"payload_line_count"`
-	DeliveryData     jsonmap.JSON `json:"delivery_data"`
-	DeliveredAt      *time.Time   `json:"delivered_at,omitempty"`
+	Type             string `json:"type"`
+	Status           string `json:"status"`
+	Payload          string `json:"payload"`
+	PayloadLineCount int    `json:"payload_line_count"`
+	// AccountCount 大于 0 表示交付的是成品号，凭据须通过订单的 accounts 接口单独读取。
+	AccountCount int          `json:"account_count"`
+	DeliveryData jsonmap.JSON `json:"delivery_data"`
+	DeliveredAt  *time.Time   `json:"delivered_at,omitempty"`
 }
 
 func newFulfillmentResp(f *fulfillmentdomain.Fulfillment) FulfillmentResp {
@@ -223,6 +227,7 @@ func newFulfillmentResp(f *fulfillmentdomain.Fulfillment) FulfillmentResp {
 		Status:           f.Status,
 		Payload:          f.Payload,
 		PayloadLineCount: f.PayloadLineCount,
+		AccountCount:     len(f.AccountRefs),
 		DeliveryData:     f.LogisticsJSON,
 		DeliveredAt:      f.DeliveredAt,
 	}

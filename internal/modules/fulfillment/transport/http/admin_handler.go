@@ -113,6 +113,10 @@ func (h *AdminHandler) AdminDownloadFulfillment(c *gin.Context) {
 		return
 	}
 	payload := collectAdminFulfillmentPayload(order)
+	if payload == "" && order.HasDeliveredAccounts() {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.fulfillment_accounts_not_downloadable", nil)
+		return
+	}
 	if payload == "" {
 		ginutil.RespondError(c, response.CodeNotFound, "error.fulfillment_not_found", nil)
 		return

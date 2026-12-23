@@ -420,3 +420,34 @@ func TestBuildOrderFulfillmentEmailPayloadFromChildren(t *testing.T) {
 		t.Fatalf("unexpected payload, want %q, got %q", want, got)
 	}
 }
+
+func TestAccountOrderEmailCarriesOnlyTheOrderLink(t *testing.T) {
+	order := &orderdomain.Order{
+		ID: 1, OrderNo: "DJ-ACCOUNT-1", GuestEmail: "buyer@example.com", GuestLocale: "zh-CN", Currency: "CNY",
+		Children: []orderdomain.Order{{ID: 2, OrderNo: "DJ-ACCOUNT-1-1", Fulfillment: &fulfillmentdomain.Fulfillment{AccountRefs: []uint{41}}}},
+	}
+	task, err := queue.NewOrderStatusEmailTask(queue.OrderStatusEmailPayload{OrderID: order.ID, Status: constants.OrderStatusCompleted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := &orderStatusEmailSenderStub{}
+	worker := &Consumer{
+		Container:   &container.Container{EmailBrandResolver: staticBrand{SiteURL: "https://shop.example.com/"}},
+		orderReader: orderStatusEmailWorkerOrderRepoStub{order: order}, emailSender: sender,
+	}
+	if err := worker.handleOrderStatusEmail(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	if sender.input.AccountOrderURL != "https://shop.example.com/guest/orders/DJ-ACCOUNT-1" {
+		t.Fatalf("order link = %q", sender.input.AccountOrderURL)
+	}
+	if sender.input.FulfillmentInfo != "" || sender.input.AttachmentContent != "" {
+		t.Fatalf("email must not carry delivered content: %+v", sender.input)
+	}
+}
+
+type staticBrand mailbrand.Brand
+
+func (b staticBrand) ResolveEmailBrand(context.Context, mailbrand.Scope) (mailbrand.Brand, error) {
+	return mailbrand.Brand(b), nil
+}

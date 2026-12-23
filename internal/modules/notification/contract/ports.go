@@ -25,16 +25,18 @@ type EmailSender interface {
 
 // OrderStatusEmailInput carries the order facts required to render an email.
 type OrderStatusEmailInput struct {
-	OrderNo           string
-	Status            string
-	Amount            money.Amount
-	RefundAmount      money.Amount
-	RefundReason      string
-	Currency          string
-	SiteName          string
-	SiteURL           string
-	FulfillmentInfo   string
-	Instructions      string
+	OrderNo         string
+	Status          string
+	Amount          money.Amount
+	RefundAmount    money.Amount
+	RefundReason    string
+	Currency        string
+	SiteName        string
+	SiteURL         string
+	FulfillmentInfo string
+	Instructions    string
+	// AccountOrderURL 非空表示订单含成品号：邮件只给出订单链接，不含凭据。
+	AccountOrderURL   string
 	IsGuest           bool
 	AttachmentName    string
 	AttachmentContent string

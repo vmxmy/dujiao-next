@@ -12,6 +12,7 @@ import (
 	"github.com/dujiao-next/internal/logger"
 	orderpresenter "github.com/dujiao-next/internal/modules/order/transport/presenter"
 	reseller "github.com/dujiao-next/internal/modules/reseller/contract"
+	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	"github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
 	"github.com/dujiao-next/internal/shared/money"
@@ -61,6 +62,11 @@ type UserLookup interface {
 	GetByID(id uint) (*userdomain.User, error)
 }
 
+// AccountCredentialReader 读取已交付成品号的凭据；只能在确认订单归属之后调用。
+type AccountCredentialReader interface {
+	DeliveredAccounts(cardSecretIDs []uint) ([]supplycontract.DeliveredAccount, error)
+}
+
 // OrderPaymentChannelsRequest 查询订单可用支付渠道请求
 type OrderPaymentChannelsRequest struct {
 	Amount  string             `json:"amount" binding:"required"`
@@ -74,13 +80,14 @@ type UserHandler struct {
 	payments PaymentChannelPolicy
 	refunds  RefundRecordDirectory
 	users    UserLookup
+	accounts AccountCredentialReader
 }
 
-func NewUserHandler(orders UserOrderQuery, payments PaymentChannelPolicy, refunds RefundRecordDirectory, users UserLookup) *UserHandler {
-	if orders == nil {
-		panic("order user handler: orders is nil")
+func NewUserHandler(orders UserOrderQuery, payments PaymentChannelPolicy, refunds RefundRecordDirectory, users UserLookup, accounts AccountCredentialReader) *UserHandler {
+	if orders == nil || accounts == nil {
+		panic("order user handler: required dependency is nil")
 	}
-	return &UserHandler{orders: orders, payments: payments, refunds: refunds, users: users}
+	return &UserHandler{orders: orders, payments: payments, refunds: refunds, users: users, accounts: accounts}
 }
 
 func tenantFromRequest(c *gin.Context) reseller.TenantContext {
@@ -195,6 +202,24 @@ func (h *UserHandler) DownloadFulfillment(c *gin.Context) {
 		return
 	}
 	respondFulfillmentDownload(c, order)
+}
+
+// GetOrderAccounts 返回订单中已交付成品号的凭据（登录用户），支持父订单或子订单的 order_no
+func (h *UserHandler) GetOrderAccounts(c *gin.Context) {
+	uid, ok := ginutil.GetUserID(c)
+	if !ok {
+		return
+	}
+	order, err := h.orders.GetAnyOrderByUserOrderNoForTenant(tenantFromRequest(c), strings.TrimSpace(c.Param("order_no")), uid)
+	if err != nil && !errors.Is(err, ErrOrderNotFound) {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		return
+	}
+	if err != nil || order == nil {
+		ginutil.RespondError(c, response.CodeNotFound, "error.order_not_found", nil)
+		return
+	}
+	respondOrderAccounts(c, h.accounts, order)
 }
 
 // GetOrderPaymentChannels 获取当前用户订单可用支付渠道（按金额与商品范围过滤）
@@ -404,8 +429,41 @@ func enrichOrderWithRefundRecords(refunds RefundRecordDirectory, order *orderdom
 	}
 }
 
+// orderAccounts 是一个（子）订单交付的全部成品号。
+type orderAccounts struct {
+	OrderNo  string                            `json:"order_no"`
+	Accounts []supplycontract.DeliveredAccount `json:"accounts"`
+}
+
+// respondOrderAccounts 输出凭据。响应禁止缓存；任何一个号读取失败都整体报错，不返回部分内容。
+func respondOrderAccounts(c *gin.Context, reader AccountCredentialReader, order *orderdomain.Order) {
+	c.Header("Cache-Control", "no-store, private")
+	c.Header("Pragma", "no-cache")
+	result := make([]orderAccounts, 0, 1)
+	for _, delivered := range append([]orderdomain.Order{*order}, order.Children...) {
+		if delivered.Fulfillment == nil || len(delivered.Fulfillment.AccountRefs) == 0 {
+			continue
+		}
+		accounts, err := reader.DeliveredAccounts(delivered.Fulfillment.AccountRefs)
+		if err != nil {
+			ginutil.RespondError(c, response.CodeInternal, "error.supply_credentials_unavailable", err)
+			return
+		}
+		result = append(result, orderAccounts{OrderNo: delivered.OrderNo, Accounts: accounts})
+	}
+	if len(result) == 0 {
+		ginutil.RespondError(c, response.CodeNotFound, "error.fulfillment_not_found", nil)
+		return
+	}
+	response.Success(c, result)
+}
+
 func respondFulfillmentDownload(c *gin.Context, order *orderdomain.Order) {
 	payload := collectFulfillmentPayload(order)
+	if payload == "" && order.HasDeliveredAccounts() {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.fulfillment_accounts_not_downloadable", nil)
+		return
+	}
 	if payload == "" {
 		ginutil.RespondError(c, response.CodeNotFound, "error.fulfillment_not_found", nil)
 		return
