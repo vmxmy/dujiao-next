@@ -184,3 +184,12 @@ func (f *fixture) card(t *testing.T, item map[string]any) cardsecretdomain.Secre
 	require.NoError(t, f.db.Where("secret = ?", fmt.Sprintf("account-item:%.0f", item["id"])).First(&card).Error)
 	return card
 }
+
+func (f *fixture) orderOf(t *testing.T, childID uint) *orderdomain.Order {
+	t.Helper()
+	child, err := f.c.OrderStore.GetByID(childID)
+	require.NoError(t, err)
+	parent, err := f.c.OrderStore.GetByID(*child.ParentID)
+	require.NoError(t, err)
+	return parent
+}
