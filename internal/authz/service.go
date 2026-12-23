@@ -3,6 +3,7 @@ package authz
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,6 +46,11 @@ m = (g(r.sub, p.sub) || r.sub == p.sub) && keyMatch2(r.obj, p.obj) && (r.act == 
 var explicitOnlyPolicies = []Policy{
 	{Object: "/admin/supply/items/:id/reveal", Action: "POST"},
 	{Object: "/admin/supply/payment-proofs/:id", Action: "GET"},
+}
+
+// IsSuperGrantOnly 判断一条策略是否授予必须单独授权的操作；这类策略只能由超级管理员授予。
+func IsSuperGrantOnly(object, action string) bool {
+	return slices.Contains(explicitOnlyPolicies, Policy{Object: NormalizeObject(object), Action: NormalizeAction(action)})
 }
 
 // grantsExplicitly 对普通操作恒为真；对必须单独授权的操作，要求策略精确指向它。
@@ -135,6 +141,30 @@ func (s *Service) Enforce(sub, obj, act string) (bool, error) {
 // EnforceAdmin 按管理员 ID 判定授权
 func (s *Service) EnforceAdmin(adminID uint, obj, act string) (bool, error) {
 	return s.Enforce(SubjectForAdmin(adminID), obj, act)
+}
+
+// RoleIsSuperGrantOnly 判断角色本身或它继承的角色是否带有必须单独授权的操作；这类角色只能由超级管理员分配。
+func (s *Service) RoleIsSuperGrantOnly(role string) (bool, error) {
+	normalized, err := NormalizeRole(role)
+	if err != nil {
+		return false, err
+	}
+	return s.holdsSuperGrantOnly(normalized)
+}
+
+// AdminHoldsSuperGrantOnly 判断管理员当前是否持有必须单独授权的操作。
+func (s *Service) AdminHoldsSuperGrantOnly(adminID uint) (bool, error) {
+	return s.holdsSuperGrantOnly(SubjectForAdmin(adminID))
+}
+
+func (s *Service) holdsSuperGrantOnly(subject string) (bool, error) {
+	for _, protected := range explicitOnlyPolicies {
+		allowed, err := s.Enforce(subject, protected.Object, protected.Action)
+		if err != nil || allowed {
+			return allowed, err
+		}
+	}
+	return false, nil
 }
 
 // ReloadPolicy 重新加载策略

@@ -1003,6 +1003,23 @@ watch(
             </div>
           </div>
 
+          <div v-if="selectedOrder.accounts?.length" class="rounded-xl border border-border bg-muted/20 p-4">
+            <h3 class="text-sm font-semibold text-foreground">{{ t('admin.orders.accountsTitle') }}</h3>
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.orders.accountsHint') }}</p>
+            <div v-for="account in selectedOrder.accounts" :key="account.item_id" class="mt-3 rounded-lg border border-border bg-background p-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="font-medium">#{{ account.item_id }} {{ getLocalizedText(account.account_type) }}</span>
+                <a :href="adminUrl(`/supply-items?item_id=${account.item_id}`)" target="_blank" rel="noopener" class="text-primary underline-offset-4 hover:underline">{{ t('admin.orders.accountsView') }}</a>
+              </div>
+              <dl class="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
+                <div v-for="field in account.fields" :key="field.key" class="flex gap-2">
+                  <dt class="shrink-0 text-muted-foreground">{{ getLocalizedText(field.labels) }}</dt>
+                  <dd class="break-all font-mono">{{ field.value }}</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
           <div v-if="selectedOrder.fulfillment" class="rounded-xl border border-border bg-muted/20 p-4">
             <div class="flex items-center justify-between mb-3">
               <h3 class="text-sm font-semibold text-foreground">{{ t('admin.orders.detailFulfillmentTitle') }}</h3>

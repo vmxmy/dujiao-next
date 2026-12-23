@@ -127,6 +127,15 @@ func (s *OrderService) buildOrderResult(input orderCreateParams) (*orderBuildRes
 			return nil, err
 		}
 
+		isAccount, err := s.isAccountSKU(sku.ID)
+		if err != nil {
+			return nil, err
+		}
+		// 成品号只在主站前台销售；分销子站、下游对接与渠道一律按不可购买处理。
+		if isAccount && (resellerOrder || !input.AllowAccounts) {
+			return nil, ErrProductNotAvailable
+		}
+
 		productCurrency := currency
 		basePrice := sku.PriceAmount.Decimal.Round(2)
 
@@ -297,6 +306,7 @@ func (s *OrderService) buildOrderResult(input orderCreateParams) (*orderBuildRes
 			WholesaleDiscount:            money.FromDecimal(wholesaleDiscount),
 			PromotionID:                  promotionID,
 			FulfillmentType:              fulfillmentType,
+			IsAccount:                    isAccount,
 			ManualFormSchemaSnapshotJSON: manualSchemaSnapshot,
 			ManualFormSubmissionJSON:     manualSubmission,
 			InstructionsJSON:             product.InstructionsJSON,

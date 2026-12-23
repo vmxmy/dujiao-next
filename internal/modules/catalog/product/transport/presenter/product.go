@@ -112,6 +112,7 @@ type SKU struct {
 	StockQuantityHidden bool         `json:"stock_quantity_hidden"`
 	IsSoldOut           bool         `json:"is_sold_out"`
 	IsActive            bool         `json:"is_active"`
+	IsAccount           bool         `json:"is_account"`
 
 	PromotionPriceAmount *money.Amount `json:"promotion_price_amount,omitempty"`
 	MemberPriceAmount    *money.Amount `json:"member_price_amount,omitempty"`

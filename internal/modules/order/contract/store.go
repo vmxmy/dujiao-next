@@ -14,6 +14,7 @@ import (
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
+	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
 )
 
@@ -80,6 +81,7 @@ type Transaction interface {
 	Products() productcontract.Repository
 	ProductSKUs() productcontract.SKURepository
 	CardSecrets() cardsecretcontract.Repository
+	AccountItems() supplycontract.OrderItemStore
 	Coupons() couponcontract.Repository
 	CouponUsages() couponcontract.UsageRepository
 	Fulfillments() fulfillmentcontract.Store

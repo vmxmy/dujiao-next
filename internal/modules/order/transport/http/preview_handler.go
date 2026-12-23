@@ -168,6 +168,7 @@ type OrderPreviewItem struct {
 	PromotionDiscount  money.Amount      `json:"promotion_discount_amount"`
 	WholesaleDiscount  money.Amount      `json:"wholesale_discount_amount"`
 	FulfillmentType    string            `json:"fulfillment_type"`
+	IsAccount          bool              `json:"is_account"`
 }
 
 // OrderPreviewService 订单金额预览端口。

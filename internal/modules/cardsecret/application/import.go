@@ -101,11 +101,17 @@ func (s *Service) CreateCardSecretBatch(input CreateCardSecretBatchInput) (*card
 			})
 		}
 		if err := secretRepo.CreateBatch(items); err != nil {
+			if errors.Is(err, cardsecretcontract.ErrAccountSKU) {
+				return err
+			}
 			return ErrCreateFailed
 		}
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, cardsecretcontract.ErrAccountSKU) {
+			return nil, 0, cardsecretcontract.ErrAccountSKU
+		}
 		if errors.Is(err, ErrBatchCreateFailed) {
 			return nil, 0, ErrBatchCreateFailed
 		}

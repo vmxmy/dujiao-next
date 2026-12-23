@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/dujiao-next/internal/constants"
@@ -163,6 +164,9 @@ func (c *Consumer) handleOrderStatusEmail(ctx context.Context, task *asynq.Task)
 	// 使用说明只在交付类场景追加，避免被追加到退款/取消等无关邮件正文里。
 	if status == constants.OrderStatusDelivered || status == constants.OrderStatusCompleted {
 		input.Instructions = buildOrderInstructionsEmailText(order, locale)
+		if order.HasDeliveredAccounts() {
+			input.AccountOrderURL = orderPageURL(emailBrand.SiteURL, order)
+		}
 	}
 	if err := sender.SendOrderStatusEmailWithTemplate(receiverEmail, input, locale, tmplSetting); err != nil {
 		switch {
@@ -428,6 +432,15 @@ func (c *Consumer) handleWalletRechargeExpire(_ context.Context, task *asynq.Tas
 		}
 	}
 	return nil
+}
+
+// orderPageURL 返回买家查看订单的页面地址；链接只含订单号，打开后仍需登录或验证邮箱与订单密码。
+func orderPageURL(siteURL string, order *orderdomain.Order) string {
+	path := "/orders/"
+	if order.UserID == 0 {
+		path = "/guest/orders/"
+	}
+	return strings.TrimRight(siteURL, "/") + path + url.PathEscape(order.OrderNo)
 }
 
 // buildOrderInstructionsEmailText 收集订单项的交付使用说明（多语言选取 + HTML 去标签 + 去重）。

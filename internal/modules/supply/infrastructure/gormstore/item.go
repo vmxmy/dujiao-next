@@ -1,10 +1,10 @@
 package gormstore
 
 import (
-	"errors"
 	"sort"
 	"time"
 
+	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
 
@@ -69,8 +69,12 @@ func (s *Store) ListItems(filter supplycontract.ItemFilter) ([]supplydomain.Item
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)
 	}
+	if filter.SaleStatus != "" {
+		query = whereSaleStatus(query, filter.SaleStatus)
+	}
 	if filter.DelistRequested {
-		query = query.Where("delist_requested_at IS NOT NULL")
+		// 申请处理前已经卖出的号不再需要处理。
+		query = query.Where("delist_requested_at IS NOT NULL AND NOT "+cardExists("cs.status = ?"), cardsecretdomain.StatusUsed)
 	}
 	return findPage[supplydomain.Item](query, filter.Page, filter.PageSize)
 }
@@ -104,22 +108,6 @@ func (s *Store) UpdateItem(item supplydomain.Item) (bool, error) {
 		Where("id = ? AND revision = ?", item.ID, expected).
 		Select("*").Omit("id", "created_at").Updates(&item)
 	return result.RowsAffected == 1, result.Error
-}
-
-func (s *Store) DelistUnsoldItems(scope supplycontract.DelistScope, delisting supplycontract.Delisting) (int64, error) {
-	query, err := scoped(s.db.Model(&supplydomain.Item{}), scope)
-	if err != nil {
-		return 0, err
-	}
-	result := query.Where("status IN ?", supplydomain.UnsoldItemStatuses()).Updates(map[string]any{
-		"status":              supplydomain.ItemStatusDelisted,
-		"status_reason":       delisting.Reason,
-		"delisted_by":         delisting.AdminID,
-		"delisted_at":         delisting.At,
-		"delist_requested_at": nil,
-		"revision":            gorm.Expr("revision + 1"),
-	})
-	return result.RowsAffected, result.Error
 }
 
 func (s *Store) ExistingClaims(claims []supplydomain.Claim) ([]supplydomain.Claim, error) {
@@ -162,27 +150,6 @@ func (s *Store) CreateClaims(claims []supplydomain.Claim) error {
 
 func (s *Store) ReleaseItemClaims(itemID uint) error {
 	return s.db.Where("item_id = ?", itemID).Delete(&supplydomain.Claim{}).Error
-}
-
-func (s *Store) ReleaseClosedClaims(scope supplycontract.DelistScope) error {
-	closed, err := scoped(s.db.Model(&supplydomain.Item{}).Select("id"), scope)
-	if err != nil {
-		return err
-	}
-	closed = closed.Where("status IN ?", supplydomain.ClosedItemStatuses())
-	return s.db.Where("item_id IN (?)", closed).Delete(&supplydomain.Claim{}).Error
-}
-
-// scoped 拒绝没有范围的批量操作，防止误下架全部库存。
-func scoped(query *gorm.DB, scope supplycontract.DelistScope) (*gorm.DB, error) {
-	switch {
-	case scope.SupplierID > 0 && scope.BatchID == 0:
-		return query.Where("supplier_id = ?", scope.SupplierID), nil
-	case scope.BatchID > 0 && scope.SupplierID == 0:
-		return query.Where("batch_id = ?", scope.BatchID), nil
-	default:
-		return nil, errors.New("supply: delist scope must name exactly one supplier or batch")
-	}
 }
 
 func (s *Store) ProofByID(id uint) (*supplydomain.PaymentProof, error) {

@@ -40,6 +40,7 @@ func RegisterUserReadRoutes(user gin.IRoutes, handler *UserHandler) {
 	user.GET("/orders/stats", handler.OrderStats)
 	user.GET("/orders/:order_no", handler.GetOrderByOrderNo)
 	user.GET("/orders/:order_no/fulfillment/download", handler.DownloadFulfillment)
+	user.GET("/orders/:order_no/accounts", handler.GetOrderAccounts)
 }
 
 // RegisterUserPaymentChannelsRoute 注册前台用户订单可用支付渠道查询路由。
@@ -66,6 +67,7 @@ func RegisterGuestReadRoutes(guest gin.IRoutes, handler *GuestHandler) {
 	guest.GET("/orders", handler.ListGuestOrders)
 	guest.GET("/orders/:order_no", handler.GetGuestOrderByOrderNo)
 	guest.GET("/orders/:order_no/fulfillment/download", handler.DownloadGuestFulfillment)
+	guest.GET("/orders/:order_no/accounts", handler.GetGuestOrderAccounts)
 }
 
 // RegisterUserPreviewRoute 注册前台用户订单预览路由。

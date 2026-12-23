@@ -1,6 +1,25 @@
 import { userApi } from './client'
 import type { CreatePaymentPayload } from './types'
 
+export interface DeliveredField {
+    key: string
+    type: 'text' | 'email' | 'password' | 'url' | 'proxy' | 'date'
+    labels: Record<string, string>
+    value: string
+    sensitive: boolean
+}
+
+export interface DeliveredAccount {
+    account_type: Record<string, string>
+    fields: DeliveredField[]
+}
+
+/** 一个（子）订单交付的全部成品号。 */
+export interface OrderAccounts {
+    order_no: string
+    accounts: DeliveredAccount[]
+}
+
 type GuestAuthInput = {
     email?: string
     order_password?: string
@@ -51,6 +70,7 @@ export const userOrderAPI = {
     detail: (orderNo: string, options?: any) => userApi.get(`/orders/${encodeURIComponent(orderNo)}`, options),
     cancel: (orderNo: string) => userApi.post(`/orders/${encodeURIComponent(orderNo)}/cancel`),
     downloadFulfillment: (orderNo: string) => userApi.get(`/orders/${encodeURIComponent(orderNo)}/fulfillment/download`, { blob: true }),
+    accounts: (orderNo: string) => userApi.get(`/orders/${encodeURIComponent(orderNo)}/accounts`),
 }
 
 export const guestOrderAPI = {
@@ -68,6 +88,10 @@ export const guestOrderAPI = {
     downloadFulfillment: (orderNo: string, params: GuestAuthInput) => {
         const request = withGuestAuth(params, { blob: true })
         return userApi.get(`/guest/orders/${encodeURIComponent(orderNo)}/fulfillment/download`, { ...request.options, params: request.payload })
+    },
+    accounts: (orderNo: string, params: GuestAuthInput) => {
+        const request = withGuestAuth(params)
+        return userApi.get(`/guest/orders/${encodeURIComponent(orderNo)}/accounts`, request.options)
     },
     createPayment: (data: GuestAuthInput) => {
         const request = withGuestAuth(data)

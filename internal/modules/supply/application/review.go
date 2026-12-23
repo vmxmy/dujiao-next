@@ -106,7 +106,7 @@ func (s *Service) history(item supplydomain.Item) ([]HistoryEntry, error) {
 	return entries, nil
 }
 
-// ApproveItem 通过一个成品号。结果只是「已通过，待上架」，不写卡密库存。
+// ApproveItem 通过一个成品号，并在同一事务内上架。
 func (s *Service) ApproveItem(id, adminID uint, input ApproveInput) error {
 	item, err := s.reviewable(id, input.Revision)
 	if err != nil {
@@ -121,7 +121,7 @@ func (s *Service) ApproveItem(id, adminID uint, input ApproveInput) error {
 	}
 	updated := s.reviewed(*item, adminID, supplydomain.ItemStatusApproved, "")
 	updated.HandoverChecks = supplydomain.HandoverChecks()
-	return s.saveTransition(updated)
+	return s.saveListed(updated)
 }
 
 // RejectItem 驳回一个成品号并释放占用。
@@ -160,27 +160,24 @@ func (s *Service) reviewed(item supplydomain.Item, adminID uint, status, reason 
 	return item
 }
 
-// DelistItem 下架一个已通过的成品号；供应商的下架申请也由它受理。
-func (s *Service) DelistItem(id, adminID uint, rawReason string) error {
+// DelistItem 下架一个已通过的成品号；供应商的下架申请也由它受理。仍被订单占用时记为待下架。
+func (s *Service) DelistItem(id, adminID uint, rawReason string) (supplycontract.DelistResult, error) {
 	reason, err := requireReason(rawReason)
 	if err != nil {
-		return err
+		return supplycontract.DelistResult{}, err
 	}
 	item, err := s.itemByID(id)
 	if err != nil {
-		return err
+		return supplycontract.DelistResult{}, err
 	}
 	if item.Status != supplydomain.ItemStatusApproved {
-		return supplycontract.ErrItemState
+		return supplycontract.DelistResult{}, supplycontract.ErrItemState
 	}
-	now := s.now()
-	updated := *item
-	updated.Status = supplydomain.ItemStatusDelisted
-	updated.StatusReason = reason
-	updated.DelistedBy = &adminID
-	updated.DelistedAt = &now
-	updated.DelistRequestedAt = nil
-	return s.saveTransition(updated)
+	result, err := s.delistLocked(item.SupplierID, supplycontract.DelistScope{ItemID: id}, adminID, reason)
+	if err == nil && result == (supplycontract.DelistResult{}) {
+		err = supplycontract.ErrItemSold
+	}
+	return result, err
 }
 
 // DismissDelistRequest 驳回供应商的下架申请，成品号保持已通过。
@@ -202,26 +199,20 @@ func (s *Service) DismissDelistRequest(id uint, rawReason string) error {
 	return s.saveTransition(updated)
 }
 
-// DelistBatch 下架一个批次内全部未售的成品号，返回下架数量。
-func (s *Service) DelistBatch(batchID, adminID uint, rawReason string) (int64, error) {
+// DelistBatch 下架一个批次内全部未售的成品号。
+func (s *Service) DelistBatch(batchID, adminID uint, rawReason string) (supplycontract.DelistResult, error) {
 	reason, err := requireReason(rawReason)
 	if err != nil {
-		return 0, err
+		return supplycontract.DelistResult{}, err
 	}
 	batch, err := s.store.BatchByID(batchID)
 	if err != nil {
-		return 0, err
+		return supplycontract.DelistResult{}, err
 	}
 	if batch == nil {
-		return 0, supplycontract.ErrBatchNotFound
+		return supplycontract.DelistResult{}, supplycontract.ErrBatchNotFound
 	}
-	var delisted int64
-	err = s.store.WithinTransaction(func(tx supplycontract.Store) error {
-		delisted, err = delistScope(tx, supplycontract.DelistScope{BatchID: batchID},
-			supplycontract.Delisting{AdminID: adminID, Reason: reason, At: s.now()})
-		return err
-	})
-	return delisted, err
+	return s.delistLocked(batch.SupplierID, supplycontract.DelistScope{BatchID: batchID}, adminID, reason)
 }
 
 // RevealCredentials 先写查看记录再解密，记录写不进去就不给原文。
@@ -233,6 +224,9 @@ func (s *Service) RevealCredentials(input RevealInput) (map[string]string, error
 	item, err := s.itemByID(input.ItemID)
 	if err != nil {
 		return nil, err
+	}
+	if item.PurgedAt != nil {
+		return nil, supplycontract.ErrCredentialsPurged
 	}
 	if err := s.store.CreateAccessLog(&supplydomain.CredentialAccessLog{
 		ItemID: item.ID, SupplierID: item.SupplierID, AdminID: input.AdminID, AdminUsername: input.AdminUsername,

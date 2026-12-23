@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	cardsecretcontract "github.com/dujiao-next/internal/modules/cardsecret/contract"
 	coupondomain "github.com/dujiao-next/internal/modules/coupon/domain"
 	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
@@ -48,15 +47,14 @@ func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbac
 				return ErrOrderUpdateFailed
 			}
 		}
-		secretRepo := tx.CardSecrets()
 		if len(order.Children) > 0 {
 			for _, child := range order.Children {
-				if _, err := secretRepo.ReleaseByOrder(child.ID); err != nil {
+				if err := releaseReservedSecrets(tx, child.ID, now); err != nil {
 					return err
 				}
 			}
 		} else {
-			if _, err := secretRepo.ReleaseByOrder(order.ID); err != nil {
+			if err := releaseReservedSecrets(tx, order.ID, now); err != nil {
 				return err
 			}
 		}
@@ -251,7 +249,10 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 						return ErrOrderUpdateFailed
 					}
 				}
-				return nil
+				if target != constants.OrderStatusRefunded {
+					return nil
+				}
+				return ReleaseRefundedAccounts(tx, order.ID, now)
 			})
 			if err != nil {
 				if errors.Is(err, ErrOrderStatusInvalid) {
@@ -302,7 +303,15 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 			return s.cancelSingleOrderInTx(tx, order, target, updates)
 		})
 	} else {
-		err = s.orderStore.UpdateStatus(order.ID, target, updates)
+		err = s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
+			if err := tx.Orders().UpdateStatus(order.ID, target, updates); err != nil {
+				return err
+			}
+			if target != constants.OrderStatusRefunded {
+				return nil
+			}
+			return ReleaseRefundedAccounts(tx, order.ID, now)
+		})
 	}
 	if err != nil {
 		return nil, ErrOrderUpdateFailed
@@ -394,8 +403,7 @@ func (s *OrderService) cancelSingleOrderInTx(tx ordercontract.Transaction, order
 	if err := orderStore.UpdateStatus(order.ID, target, updates); err != nil {
 		return ErrOrderUpdateFailed
 	}
-	secretRepo := tx.CardSecrets()
-	if _, err := secretRepo.ReleaseByOrder(order.ID); err != nil {
+	if err := releaseReservedSecrets(tx, order.ID, time.Now()); err != nil {
 		return err
 	}
 	if err := releaseManualStockByItems(productRepo, productSKURepo, order.Items); err != nil {
@@ -511,7 +519,6 @@ func ReopenCanceledOrderInTx(tx ordercontract.Transaction, order *orderdomain.Or
 	// 重新占用自动发货卡密与人工库存：取消时两者都已释放。
 	// 人工库存必须在这里重新占用，否则随后 markOrderPaid 的 ConsumeManualStock 只看 locked 总量，
 	// 会扣掉其他待支付订单占着的库存。库存不足时整体回滚。
-	secretRepo := tx.CardSecrets()
 	productRepo := tx.Products()
 	productSKURepo := tx.ProductSKUs()
 	if len(order.Children) > 0 {
@@ -523,7 +530,7 @@ func ReopenCanceledOrderInTx(tx ordercontract.Transaction, order *orderdomain.Or
 			child.Status = constants.OrderStatusPendingPayment
 			child.CanceledAt = nil
 			child.UpdatedAt = now
-			if err := reserveAutoSecretsByItems(secretRepo, child.ID, child.Items, now); err != nil {
+			if err := reserveAutoSecretsByItems(tx, child.ID, child.Items, now); err != nil {
 				return err
 			}
 			if err := reserveManualStockByItems(productRepo, productSKURepo, child.Items); err != nil {
@@ -531,7 +538,7 @@ func ReopenCanceledOrderInTx(tx ordercontract.Transaction, order *orderdomain.Or
 			}
 		}
 	} else {
-		if err := reserveAutoSecretsByItems(secretRepo, order.ID, order.Items, now); err != nil {
+		if err := reserveAutoSecretsByItems(tx, order.ID, order.Items, now); err != nil {
 			return err
 		}
 		if err := reserveManualStockByItems(productRepo, productSKURepo, order.Items); err != nil {
@@ -544,10 +551,11 @@ func ReopenCanceledOrderInTx(tx ordercontract.Transaction, order *orderdomain.Or
 
 // reserveAutoSecretsByItems 为自动发货订单项占用可用卡密。
 // 先释放该订单名下残留的占用，避免与新占用叠加造成泄漏。
-func reserveAutoSecretsByItems(secretRepo cardsecretcontract.Repository, ownerOrderID uint, items []orderdomain.OrderItem, now time.Time) error {
-	if _, err := secretRepo.ReleaseByOrder(ownerOrderID); err != nil {
+func reserveAutoSecretsByItems(tx ordercontract.Transaction, ownerOrderID uint, items []orderdomain.OrderItem, now time.Time) error {
+	if err := releaseReservedSecrets(tx, ownerOrderID, now); err != nil {
 		return err
 	}
+	secretRepo := tx.CardSecrets()
 	for _, item := range items {
 		if strings.TrimSpace(item.FulfillmentType) != constants.FulfillmentTypeAuto {
 			continue
@@ -559,7 +567,7 @@ func reserveAutoSecretsByItems(secretRepo cardsecretcontract.Repository, ownerOr
 		if err != nil {
 			return err
 		}
-		if len(rows) < item.Quantity {
+		if len(rows) < item.Quantity || !SecretsMatchItem(item, rows) {
 			return ErrCardSecretInsufficient
 		}
 		ids := make([]uint, 0, len(rows))

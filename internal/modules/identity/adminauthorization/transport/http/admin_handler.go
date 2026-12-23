@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/dujiao-next/internal/authz"
@@ -66,6 +67,10 @@ type RolePolicyService interface {
 	GrantRolePolicy(role, object, action string) error
 	RevokeRolePolicy(role, object, action string) error
 	SetAdminRoles(adminID uint, roles []string) error
+	// RoleIsSuperGrantOnly 判断角色（含继承）是否带有只能由超级管理员授予的权限。
+	RoleIsSuperGrantOnly(role string) (bool, error)
+	// AdminHoldsSuperGrantOnly 判断管理员是否已持有这类权限。
+	AdminHoldsSuperGrantOnly(adminID uint) (bool, error)
 }
 
 // AdminDirectory 管理员目录端口。
@@ -361,6 +366,10 @@ func (h *AdminHandler) GrantAuthzPolicy(c *gin.Context) {
 		return
 	}
 
+	if rejectNonSuperCredentialGrant(c, authz.IsSuperGrantOnly(req.Object, req.Action)) {
+		return
+	}
+
 	if err := h.authz.GrantRolePolicy(req.Role, req.Object, req.Action); err != nil {
 		if errors.Is(err, authz.ErrImmutableBuiltinRole) {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.authz_builtin_role_immutable", err)
@@ -455,6 +464,15 @@ func (h *AdminHandler) SetAuthzAdminRoles(c *gin.Context) {
 		return
 	}
 
+	addsProtected, err := h.addsSuperGrantOnlyRole(adminID, req.Roles)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		return
+	}
+	if rejectNonSuperCredentialGrant(c, addsProtected) {
+		return
+	}
+
 	if err := h.authz.SetAdminRoles(adminID, req.Roles); err != nil {
 		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
 		return
@@ -481,6 +499,28 @@ func (h *AdminHandler) SetAuthzAdminRoles(c *gin.Context) {
 	)
 
 	response.Success(c, nil)
+}
+
+// addsSuperGrantOnlyRole 判断新的角色集合是否比现有角色多出只能由超级管理员授予的角色；保留原有角色不算新增。
+func (h *AdminHandler) addsSuperGrantOnlyRole(adminID uint, roles []string) (bool, error) {
+	current, err := h.authz.GetAdminRoles(adminID)
+	if err != nil {
+		return false, err
+	}
+	for _, role := range roles {
+		normalized, err := authz.NormalizeRole(role)
+		if err != nil {
+			return false, err
+		}
+		if slices.Contains(current, normalized) {
+			continue
+		}
+		protected, err := h.authz.RoleIsSuperGrantOnly(normalized)
+		if err != nil || protected {
+			return protected, err
+		}
+	}
+	return false, nil
 }
 
 func (h *AdminHandler) recordAuthzAudit(c *gin.Context, input auditlogapp.AuthzRecord) {

@@ -54,12 +54,17 @@ func (r *ProductStore) List(filter productcontract.ListFilter) ([]productdomain.
 		query = query.Where("products.is_active = ?", true)
 		query = query.Where("EXISTS (SELECT 1 FROM categories c WHERE c.id = products.category_id AND c.is_active = ? AND c.deleted_at IS NULL)", true)
 		query = query.Preload("SKUs", func(db *gorm.DB) *gorm.DB {
-			return db.Where("deleted_at IS NULL AND is_active = ?", true).Order("sort_order DESC, id ASC")
+			return excludeSKUs(db, filter.ExcludeSKUIDs).Where("deleted_at IS NULL AND is_active = ?", true).Order("sort_order DESC, id ASC")
 		})
 	} else {
 		query = query.Preload("SKUs", func(db *gorm.DB) *gorm.DB {
-			return db.Where("deleted_at IS NULL").Order("sort_order DESC, id ASC")
+			return excludeSKUs(db, filter.ExcludeSKUIDs).Where("deleted_at IS NULL").Order("sort_order DESC, id ASC")
 		})
+	}
+	if len(filter.ExcludeSKUIDs) > 0 {
+		query = query.Where("(NOT EXISTS (SELECT 1 FROM product_skus ps WHERE ps.product_id = products.id AND ps.deleted_at IS NULL AND ps.id IN ?) OR "+
+			"EXISTS (SELECT 1 FROM product_skus ps WHERE ps.product_id = products.id AND ps.deleted_at IS NULL AND ps.is_active = ? AND ps.id NOT IN ?))",
+			filter.ExcludeSKUIDs, true, filter.ExcludeSKUIDs)
 	}
 	if len(filter.CategoryIDs) > 0 {
 		query = query.Where("category_id IN ?", filter.CategoryIDs)
@@ -128,6 +133,13 @@ func (r *ProductStore) List(filter productcontract.ListFilter) ([]productdomain.
 	}
 
 	return products, total, nil
+}
+
+func excludeSKUs(query *gorm.DB, skuIDs []uint) *gorm.DB {
+	if len(skuIDs) == 0 {
+		return query
+	}
+	return query.Where("id NOT IN ?", skuIDs)
 }
 
 func applyStockStatusFilter(query *gorm.DB, status string, lowStockThreshold int) *gorm.DB {

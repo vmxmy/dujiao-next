@@ -1,4 +1,4 @@
-import type { SupplyField, SupplyItemInput, SupplyItemStatus } from '@/api/supply'
+import type { SupplyField, SupplyItem, SupplyItemInput, SupplyItemStatus, SupplySaleStatus } from '@/api/supply'
 
 export const PROOF_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
 
@@ -11,6 +11,29 @@ const STATUS_CLASSES: Record<SupplyItemStatus, string> = {
 }
 
 export const supplyStatusClass = (status: SupplyItemStatus) => STATUS_CLASSES[status]
+
+export const SUPPLY_SALE_STATUSES: SupplySaleStatus[] = ['unlisted', 'on_sale', 'reserved', 'pending_delist', 'sold']
+
+const SALE_STATUS_CLASSES: Record<SupplySaleStatus, string> = {
+  unlisted: STATUS_CLASSES.pending,
+  on_sale: STATUS_CLASSES.approved,
+  reserved: STATUS_CLASSES.pending,
+  pending_delist: STATUS_CLASSES.pending,
+  sold: STATUS_CLASSES.delisted,
+}
+
+type StatusSource = Pick<SupplyItem, 'status' | 'sale_status'>
+
+/** 已通过的号显示售卖状态，其余显示审核状态。 */
+export const supplyItemStatusKey = (item: StatusSource) =>
+  item.sale_status ? `admin.supply.saleStatuses.${item.sale_status}` : `admin.supply.statuses.${item.status}`
+
+export const supplyItemStatusClass = (item: StatusSource) =>
+  item.sale_status ? SALE_STATUS_CLASSES[item.sale_status] : STATUS_CLASSES[item.status]
+
+/** 系统写入的原因用固定代码保存，显示时换成当前语言。 */
+export const supplyReasonText = (reason: string, t: (key: string) => string) =>
+  reason === 'system:expiring' ? t('admin.supply.items.expiring') : reason
 
 export const supplyInputType = (field: SupplyField) => (field.type === 'date' ? 'date' : 'text')
 

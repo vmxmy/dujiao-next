@@ -15,16 +15,23 @@ type Dependencies struct {
 	Products     supplycontract.ProductReader
 	SKUs         supplycontract.SKUReader
 	Users        supplycontract.UserReader
+	Cards        supplycontract.CardStateReader
+	Restock      supplycontract.RestockChecker
+	Alerts       supplycontract.AlertNotifier
 	AppSecretKey string
 	Now          func() time.Time
 }
 
-// Service 管理供应商、可供货规格、录入、审核与凭据查看。它不接触卡密库存。
+// Service 管理供应商、可供货规格、录入、审核、上架与凭据查看。
+// 是否在售、已售以卡密行为准，本模块只负责生成和撤下这些行。
 type Service struct {
 	store    supplycontract.Store
 	products supplycontract.ProductReader
 	skus     supplycontract.SKUReader
 	users    supplycontract.UserReader
+	cards    supplycontract.CardStateReader
+	restock  supplycontract.RestockChecker
+	alerts   supplycontract.AlertNotifier
 	vault    *vault
 	clock    func() time.Time
 }
@@ -44,6 +51,9 @@ func NewService(deps Dependencies) (*Service, error) {
 		products: deps.Products,
 		skus:     deps.SKUs,
 		users:    deps.Users,
+		cards:    deps.Cards,
+		restock:  deps.Restock,
+		alerts:   deps.Alerts,
 		vault:    vault,
 		clock:    clock,
 	}, nil

@@ -31,7 +31,7 @@ const publicRelatedPostsLimit = 6
 type PublicProductQueries interface {
 	ListPublicForTenant(tenant reseller.TenantContext, categoryID, search string, page, pageSize int) ([]productdomain.Product, int64, error)
 	GetPublicBySlugForTenant(tenant reseller.TenantContext, slug string) (*productdomain.Product, error)
-	ApplyAutoStockCounts(products []productdomain.Product) error
+	ApplyAutoStockCounts(tenant reseller.TenantContext, products []productdomain.Product) error
 }
 
 // ResellerDisplayPricer 是分销站展示价解析端口。
@@ -118,7 +118,7 @@ func (h *PublicHandler) GetProducts(c *gin.Context) {
 		return
 	}
 
-	if err := h.products.ApplyAutoStockCounts(products); err != nil {
+	if err := h.products.ApplyAutoStockCounts(tenant, products); err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
 		return
 	}
@@ -169,7 +169,7 @@ func (h *PublicHandler) GetProductBySlug(c *gin.Context) {
 	}
 
 	temp := []productdomain.Product{*product}
-	if err := h.products.ApplyAutoStockCounts(temp); err != nil {
+	if err := h.products.ApplyAutoStockCounts(tenant, temp); err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
 		return
 	}

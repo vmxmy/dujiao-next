@@ -14,6 +14,7 @@ import (
 	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
+	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 
 	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/constants"
@@ -32,6 +33,18 @@ type Service struct {
 	defaultEmailConfig    config.EmailConfig
 	downstreamCallbackSvc DownstreamCallbackEnqueuer
 	userOAuthIdentityRepo externalidentitycontract.Store
+	accounts              AccountDelivery
+}
+
+// AccountDelivery 确认成品号凭据可以交付，并在无法读取时告警。
+type AccountDelivery interface {
+	EnsureDeliverable(items supplycontract.OrderItemStore, cardSecretIDs []uint) error
+	AlertUndeliverable(cardSecretIDs []uint)
+}
+
+// SetAccountDelivery 注入成品号交付检查；未注入时成品号订单不会交付。
+func (s *Service) SetAccountDelivery(accounts AccountDelivery) {
+	s.accounts = accounts
 }
 
 type BotNotifier interface {
@@ -109,6 +122,12 @@ func (s *Service) CreateManual(input CreateManualInput) (*fulfillmentdomain.Fulf
 	}
 	if order.Status != constants.OrderStatusPaid && order.Status != constants.OrderStatusFulfilling {
 		return nil, ErrOrderStatusInvalid
+	}
+	for _, item := range order.Items {
+		// 成品号只能由系统交付：人工填写会把凭据明文写进交付记录，也不会占用库存。
+		if item.IsAccount {
+			return nil, ErrFulfillmentInvalid
+		}
 	}
 
 	now := time.Now()
@@ -248,6 +267,7 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 	}
 
 	now := time.Now()
+	var accountRefs []uint
 	var fulfillment *fulfillmentdomain.Fulfillment
 	err = s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
 		// 事务内锁住订单并复核状态：事务外的检查之后退款可能已经提交。
@@ -299,7 +319,7 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 				}
 				selected = append(selected, availableRows...)
 			}
-			if len(selected) < item.Quantity {
+			if len(selected) < item.Quantity || !orderapp.SecretsMatchItem(item, selected) {
 				return ErrCardSecretInsufficient
 			}
 			secrets = append(secrets, selected...)
@@ -307,9 +327,22 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 
 		ids := make([]uint, 0, len(secrets))
 		secretLines := make([]string, 0, len(secrets))
+		accountRefs = nil
 		for _, secret := range secrets {
 			ids = append(ids, secret.ID)
+			if secret.Kind == cardsecretdomain.KindAccount {
+				accountRefs = append(accountRefs, secret.ID)
+				continue
+			}
 			secretLines = append(secretLines, secret.Secret)
+		}
+		if len(accountRefs) > 0 {
+			if s.accounts == nil {
+				return ErrCredentialsUnavailable
+			}
+			if err := s.accounts.EnsureDeliverable(tx.AccountItems(), accountRefs); err != nil {
+				return err
+			}
 		}
 
 		affected, err := secretRepo.MarkUsed(ids, orderID, now)
@@ -326,6 +359,7 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			Type:        constants.FulfillmentTypeAuto,
 			Status:      constants.FulfillmentStatusDelivered,
 			Payload:     payload,
+			AccountRefs: accountRefs,
 			DeliveredAt: &now,
 			CreatedAt:   now,
 			UpdatedAt:   now,
@@ -353,6 +387,11 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			return nil, ErrOrderUpdateFailed
 		case errors.Is(err, ErrFulfillmentNotAuto):
 			return nil, ErrFulfillmentNotAuto
+		case errors.Is(err, ErrCredentialsUnavailable):
+			if s.accounts != nil {
+				s.accounts.AlertUndeliverable(accountRefs)
+			}
+			return nil, ErrCredentialsUnavailable
 		default:
 			return nil, ErrFulfillmentCreateFailed
 		}

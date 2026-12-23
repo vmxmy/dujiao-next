@@ -16,6 +16,8 @@ import (
 
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
+	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
+
 	"github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
 
@@ -84,6 +86,11 @@ type AccountingPolicy interface {
 	RefundReversesCost() bool
 }
 
+// MaskedAccountReader 读取已交付成品号的打码内容。
+type MaskedAccountReader interface {
+	MaskedAccounts(cardSecretIDs []uint) ([]supplycontract.MaskedAccount, error)
+}
+
 // AdminHandler 处理后台订单 HTTP。
 type AdminHandler struct {
 	orders     OrderQuery
@@ -93,6 +100,7 @@ type AdminHandler struct {
 	payments   PaymentDirectory
 	channels   PaymentChannelDirectory
 	accounting AccountingPolicy
+	accounts   MaskedAccountReader
 }
 
 func NewAdminHandler(
@@ -103,8 +111,9 @@ func NewAdminHandler(
 	payments PaymentDirectory,
 	channels PaymentChannelDirectory,
 	accounting AccountingPolicy,
+	accounts MaskedAccountReader,
 ) *AdminHandler {
-	if orders == nil || users == nil || coupons == nil || promotions == nil || payments == nil || channels == nil || accounting == nil {
+	if accounts == nil || orders == nil || users == nil || coupons == nil || promotions == nil || payments == nil || channels == nil || accounting == nil {
 		panic("order admin handler: required dependency is nil")
 	}
 	return &AdminHandler{
@@ -115,6 +124,7 @@ func NewAdminHandler(
 		payments:   payments,
 		channels:   channels,
 		accounting: accounting,
+		accounts:   accounts,
 	}
 }
 
@@ -142,6 +152,14 @@ type AdminOrderDetail struct {
 	Payments        []AdminOrderPaymentItem `json:"payments,omitempty"`
 	// RefundReversesCost 为 true 时，订单详情利润在退款时按比例冲回成本。
 	RefundReversesCost bool `json:"refund_reverses_cost"`
+	// Accounts 是交付的成品号，只含打码内容；查看原文走供货模块的留痕接口。
+	Accounts []AdminOrderAccount `json:"accounts,omitempty"`
+}
+
+// AdminOrderAccount 标明成品号属于哪个（子）订单。
+type AdminOrderAccount struct {
+	OrderID uint `json:"order_id"`
+	supplycontract.MaskedAccount
 }
 
 // AdminListOrders 管理端订单列表
@@ -361,6 +379,12 @@ func (h *AdminHandler) AdminGetOrder(c *gin.Context) {
 		})
 	}
 
+	accounts, err := h.deliveredAccounts(order)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		return
+	}
+
 	order.TruncateFulfillmentPayload()
 	response.Success(c, AdminOrderDetail{
 		Order:           *order,
@@ -371,7 +395,25 @@ func (h *AdminHandler) AdminGetOrder(c *gin.Context) {
 		Payments:        paymentItems,
 
 		RefundReversesCost: h.accounting.RefundReversesCost(),
+		Accounts:           accounts,
 	})
+}
+
+func (h *AdminHandler) deliveredAccounts(order *orderdomain.Order) ([]AdminOrderAccount, error) {
+	var result []AdminOrderAccount
+	for _, delivered := range append([]orderdomain.Order{*order}, order.Children...) {
+		if delivered.Fulfillment == nil || len(delivered.Fulfillment.AccountRefs) == 0 {
+			continue
+		}
+		accounts, err := h.accounts.MaskedAccounts(delivered.Fulfillment.AccountRefs)
+		if err != nil {
+			return nil, err
+		}
+		for _, account := range accounts {
+			result = append(result, AdminOrderAccount{OrderID: delivered.ID, MaskedAccount: account})
+		}
+	}
+	return result, nil
 }
 
 func (h *AdminHandler) resolvePaymentChannelNames(payments []paymentdomain.Payment) (map[uint]string, error) {

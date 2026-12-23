@@ -416,6 +416,10 @@ export function useProductDetail(options: { onLoaded?: () => void } = {}) {
     return Number(matched?.quantity || 0)
   }
 
+  // 未选规格时，只要有一个规格是成品号就先显示质保说明。
+  const showAccountWarranty = computed(() =>
+    selectedSku.value ? Boolean(selectedSku.value.is_account) : activeSkus.value.some((sku: any) => sku?.is_account))
+
   const buildItemPayload = (sku: any) => ({
     productId: product.value.id,
     skuId: normalizeSkuId(sku?.id),
@@ -433,6 +437,7 @@ export function useProductDetail(options: { onLoaded?: () => void } = {}) {
     skuStockRangeMax: normalizeStockNumber(sku?.stock_range_max) || undefined,
     skuStockQuantityHidden: Boolean(sku?.stock_quantity_hidden || product.value?.stock_quantity_hidden),
     skuStockEnforced: shouldEnforceSkuStock(sku),
+    skuIsAccount: Boolean(sku?.is_account),
     slug: product.value.slug,
     title: product.value.title,
     priceAmount: String(sku?.price_amount || product.value.price_amount || '0.00'),
@@ -717,7 +722,7 @@ export function useProductDetail(options: { onLoaded?: () => void } = {}) {
     normalizeSkuId,
     // 状态
     loading, product, relatedPosts, currentImage, selectedSkuId, quantity, purchaseWarning,
-    activeSkus, selectedSku,
+    activeSkus, selectedSku, showAccountWarranty,
     // 价格计算
     selectedSkuMemberPrice, hasMemberPrice,
     hasSelectedSkuWholesalePrice, selectedSkuWholesaleFinalIsMember, selectedSkuWholesaleFinalPrice,

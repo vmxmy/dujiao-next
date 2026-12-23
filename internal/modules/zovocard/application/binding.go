@@ -113,6 +113,13 @@ func (s *Service) validateTarget(productID, skuID uint) error {
 	if sku == nil || sku.ProductID != productID || !sku.IsActive {
 		return zovocardcontract.ErrTargetInvalid
 	}
+	supplied, err := s.supplySKUs.IsSupplySKU(skuID)
+	if err != nil {
+		return err
+	}
+	if supplied {
+		return zovocardcontract.ErrTargetSupplied
+	}
 	return nil
 }
 

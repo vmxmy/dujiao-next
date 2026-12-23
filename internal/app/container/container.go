@@ -2,6 +2,7 @@ package container
 
 import (
 	"github.com/dujiao-next/internal/authz"
+	catalogproductbootstrap "github.com/dujiao-next/internal/bootstrap/catalogproduct"
 	"github.com/dujiao-next/internal/config"
 	adproxyapp "github.com/dujiao-next/internal/modules/adproxy/application"
 	affiliateapp "github.com/dujiao-next/internal/modules/affiliate/application"
@@ -159,6 +160,8 @@ type Container struct {
 	CaptchaService                *captchaapp.Service
 	UploadService                 *uploadapp.Service
 	ProductReadService            *productapplication.Service
+	ExternalCatalog               *catalogproductbootstrap.ExternalCatalog
+	ExternalProductReadService    *productapplication.Service
 	ProductAdminService           *productadmin.AdminService
 	ProductWriteService           *productwrite.WriteService
 	ContentPostService            *contentapp.PostService

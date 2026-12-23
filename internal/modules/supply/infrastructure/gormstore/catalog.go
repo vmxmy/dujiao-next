@@ -6,6 +6,8 @@ import (
 
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
+
+	"gorm.io/gorm"
 )
 
 func (s *Store) ListAccountTypes() ([]supplydomain.AccountType, error) {
@@ -80,6 +82,11 @@ func (s *Store) LockActiveSupplier(id uint) (bool, error) {
 	return result.RowsAffected == 1, result.Error
 }
 
+func (s *Store) LockSupplier(id uint) error {
+	return s.db.Model(&supplydomain.Supplier{}).Where("id = ?", id).
+		Update("status", gorm.Expr("status")).Error
+}
+
 func (s *Store) SpecByID(id uint) (*supplydomain.Spec, error) {
 	return first[supplydomain.Spec](s.db.Where("id = ?", id))
 }
@@ -107,9 +114,13 @@ func (s *Store) CreateSpec(spec *supplydomain.Spec) error {
 	return nil
 }
 
-func (s *Store) UpdateSpec(id uint, accountTypeCode string, enabled bool) error {
+func (s *Store) UpdateSpec(id uint, accountTypeCode string, enabled bool, delistDays int) error {
 	return s.db.Model(&supplydomain.Spec{}).Where("id = ?", id).
-		Updates(map[string]any{"account_type_code": accountTypeCode, "enabled": enabled}).Error
+		Updates(map[string]any{"account_type_code": accountTypeCode, "enabled": enabled, "delist_days": delistDays}).Error
+}
+
+func (s *Store) SpecBySKU(skuID uint) (*supplydomain.Spec, error) {
+	return first[supplydomain.Spec](s.db.Where("sku_id = ?", skuID))
 }
 
 func (s *Store) CreateAccessLog(log *supplydomain.CredentialAccessLog) error {

@@ -26,13 +26,14 @@ type GuestHandler struct {
 	orders   GuestOrderQuery
 	payments PaymentChannelPolicy
 	refunds  RefundRecordDirectory
+	accounts AccountCredentialReader
 }
 
-func NewGuestHandler(orders GuestOrderQuery, payments PaymentChannelPolicy, refunds RefundRecordDirectory) *GuestHandler {
-	if orders == nil {
-		panic("order guest handler: orders is nil")
+func NewGuestHandler(orders GuestOrderQuery, payments PaymentChannelPolicy, refunds RefundRecordDirectory, accounts AccountCredentialReader) *GuestHandler {
+	if orders == nil || accounts == nil {
+		panic("order guest handler: required dependency is nil")
 	}
-	return &GuestHandler{orders: orders, payments: payments, refunds: refunds}
+	return &GuestHandler{orders: orders, payments: payments, refunds: refunds, accounts: accounts}
 }
 
 // ListGuestOrders 获取游客订单列表
@@ -143,4 +144,23 @@ func (h *GuestHandler) DownloadGuestFulfillment(c *gin.Context) {
 		return
 	}
 	respondFulfillmentDownload(c, order)
+}
+
+// GetGuestOrderAccounts 返回订单中已交付成品号的凭据（游客），须通过邮箱与订单密码验证
+func (h *GuestHandler) GetGuestOrderAccounts(c *gin.Context) {
+	email, password, ok := ginutil.GetGuestCredentials(c)
+	if !ok || email == "" || password == "" {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.guest_email_required", nil)
+		return
+	}
+	order, err := h.orders.GetAnyOrderByGuestOrderNoForTenant(tenantFromRequest(c), strings.TrimSpace(c.Param("order_no")), email, password)
+	if err != nil && !errors.Is(err, ErrGuestOrderNotFound) {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		return
+	}
+	if err != nil || order == nil {
+		ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
+		return
+	}
+	respondOrderAccounts(c, h.accounts, order)
 }

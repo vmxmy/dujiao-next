@@ -38,6 +38,9 @@ import (
 // proofMarker 夹在测试凭证里，用来确认凭证内容没有以明文落库。
 const proofMarker = "PROOF-PLAINTEXT-MARKER"
 
+// mainHost 是主站域名；分销子站测试使用其他域名。
+const mainHost = "main.example.test"
+
 type fixture struct {
 	db      *gorm.DB
 	c       *container.Container
@@ -87,8 +90,10 @@ func newFixture(t *testing.T, driver, dsn string, maxOpenConns int) *fixture {
 	cfg.JWT = config.JWTConfig{SecretKey: "fixture-admin-jwt", ExpireHours: 1}
 	cfg.UserJWT = config.JWTConfig{SecretKey: "fixture-user-jwt", ExpireHours: 1}
 	cfg.Web.AdminPath = "/admin"
+	cfg.Reseller = config.ResellerConfig{Enabled: true, MainHosts: []string{mainHost}}
 	c, err := container.NewContainer(cfg)
 	require.NoError(t, err)
+	useInMemoryOrderQueue(c)
 	f := &fixture{db: db, c: c, handler: httpserver.SetupRouter(cfg, c)}
 
 	category := categorydomain.Category{Slug: "accounts", NameJSON: jsonmap.JSON{"zh-CN": "成品号"}, IsActive: true}
@@ -96,6 +101,7 @@ func newFixture(t *testing.T, driver, dsn string, maxOpenConns int) *fixture {
 	f.product = productdomain.Product{
 		CategoryID: category.ID, Slug: "claude-account", TitleJSON: jsonmap.JSON{"zh-CN": "Claude 成品号"},
 		PriceAmount: money.FromDecimal(decimal.NewFromInt(777)), FulfillmentType: constants.FulfillmentTypeAuto, IsActive: true,
+		PurchaseType: constants.ProductPurchaseGuest,
 	}
 	require.NoError(t, db.Create(&f.product).Error)
 	f.sku = productdomain.ProductSKU{
@@ -215,6 +221,13 @@ func (f *fixture) send(token, method, path, contentType string, payload []byte) 
 	request := httptest.NewRequest(method, "/api/v1"+path, bytes.NewReader(payload))
 	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("Authorization", "Bearer "+token)
+	return f.do(request)
+}
+
+func (f *fixture) do(request *http.Request) reply {
+	if request.Host == "example.com" {
+		request.Host = mainHost
+	}
 	recorder := httptest.NewRecorder()
 	f.handler.ServeHTTP(recorder, request)
 	result := reply{raw: recorder.Body.String(), http: recorder}
@@ -296,4 +309,11 @@ func (f *fixture) count(t *testing.T, table string) int64 {
 	var count int64
 	require.NoError(t, f.db.Table(table).Count(&count).Error)
 	return count
+}
+
+func (f *fixture) migrate() error {
+	original := gormdb.DB
+	gormdb.DB = f.db
+	defer func() { gormdb.DB = original }()
+	return migrations.AutoMigrate()
 }

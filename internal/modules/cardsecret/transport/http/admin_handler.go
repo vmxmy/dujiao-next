@@ -8,6 +8,7 @@ import (
 
 	"github.com/dujiao-next/internal/constants"
 	cardsecretapp "github.com/dujiao-next/internal/modules/cardsecret/application"
+	cardsecretcontract "github.com/dujiao-next/internal/modules/cardsecret/contract"
 	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	"github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
@@ -136,6 +137,10 @@ func (h *AdminHandler) CreateCardSecretBatch(c *gin.Context) {
 	})
 	if err != nil {
 		switch {
+		case errors.Is(err, cardsecretcontract.ErrAccountSKU):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_sku", nil)
+		case errors.Is(err, cardsecretcontract.ErrAccountManaged):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_managed", nil)
 		case errors.Is(err, cardsecretapp.ErrProductSKURequired):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_invalid", nil)
 		case errors.Is(err, cardsecretapp.ErrProductSKUInvalid):
@@ -201,6 +206,10 @@ func (h *AdminHandler) ImportCardSecretCSV(c *gin.Context) {
 	})
 	if err != nil {
 		switch {
+		case errors.Is(err, cardsecretcontract.ErrAccountSKU):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_sku", nil)
+		case errors.Is(err, cardsecretcontract.ErrAccountManaged):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_managed", nil)
 		case errors.Is(err, cardsecretapp.ErrProductSKURequired):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_invalid", nil)
 		case errors.Is(err, cardsecretapp.ErrProductSKUInvalid):
@@ -321,6 +330,10 @@ func (h *AdminHandler) UpdateCardSecret(c *gin.Context) {
 	item, err := h.service.UpdateCardSecret(rawID, secret, status)
 	if err != nil {
 		switch {
+		case errors.Is(err, cardsecretcontract.ErrAccountSKU):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_sku", nil)
+		case errors.Is(err, cardsecretcontract.ErrAccountManaged):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_managed", nil)
 		case errors.Is(err, cardsecretapp.ErrNotFound):
 			ginutil.RespondError(c, response.CodeNotFound, "error.card_secret_not_found", nil)
 		case errors.Is(err, cardsecretapp.ErrInvalid):
@@ -347,6 +360,10 @@ func (h *AdminHandler) BatchUpdateCardSecretStatus(c *gin.Context) {
 	rows, err := h.service.BatchUpdateCardSecretStatus(req.IDs, req.BatchID, buildCardSecretListInput(req.Filter), req.Status)
 	if err != nil {
 		switch {
+		case errors.Is(err, cardsecretcontract.ErrAccountSKU):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_sku", nil)
+		case errors.Is(err, cardsecretcontract.ErrAccountManaged):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_managed", nil)
 		case errors.Is(err, cardsecretapp.ErrInvalid):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_invalid", nil)
 		case errors.Is(err, cardsecretapp.ErrNotFound):
@@ -375,6 +392,10 @@ func (h *AdminHandler) BatchDeleteCardSecrets(c *gin.Context) {
 	rows, err := h.service.BatchDeleteCardSecrets(req.IDs, req.BatchID, buildCardSecretListInput(req.Filter))
 	if err != nil {
 		switch {
+		case errors.Is(err, cardsecretcontract.ErrAccountSKU):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_sku", nil)
+		case errors.Is(err, cardsecretcontract.ErrAccountManaged):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_managed", nil)
 		case errors.Is(err, cardsecretapp.ErrInvalid):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_invalid", nil)
 		case errors.Is(err, cardsecretapp.ErrNotFound):
@@ -403,6 +424,10 @@ func (h *AdminHandler) ExportCardSecrets(c *gin.Context) {
 	content, contentType, err := h.service.ExportCardSecrets(req.IDs, req.BatchID, buildCardSecretListInput(req.Filter), req.Format)
 	if err != nil {
 		switch {
+		case errors.Is(err, cardsecretcontract.ErrAccountSKU):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_sku", nil)
+		case errors.Is(err, cardsecretcontract.ErrAccountManaged):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_account_managed", nil)
 		case errors.Is(err, cardsecretapp.ErrInvalid):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.card_secret_invalid", nil)
 		case errors.Is(err, cardsecretapp.ErrNotFound):

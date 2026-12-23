@@ -146,6 +146,7 @@ export const refreshCartStockSnapshots = async (cartStore: CartStoreLike) => {
       skuStockQuantityHidden: Boolean(matchedSku?.stock_quantity_hidden || product?.stock_quantity_hidden),
       skuStockEnforced,
       skuStockSnapshotAt: new Date().toISOString(),
+      skuIsAccount: Boolean(matchedSku?.is_account),
       minPurchaseQuantity: normalizeOptionalLimitNumber(product?.min_purchase_quantity),
       maxPurchaseQuantity: normalizeOptionalLimitNumber(product?.max_purchase_quantity),
       fulfillmentType: String(product?.fulfillment_type || item.fulfillmentType || ''),

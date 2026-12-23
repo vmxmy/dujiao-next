@@ -32,6 +32,14 @@ var (
 	ErrReasonTooLong        = errors.New("supply: reason is too long")
 	ErrHandoverIncomplete   = errors.New("supply: handover checks are incomplete")
 	ErrPriceMismatch        = errors.New("supply: confirmed price differs from the supply price")
+	ErrDelistDaysInvalid    = errors.New("supply: delist days is out of range")
+	ErrSKUHasCardStock      = errors.New("supply: sku still holds regular card secrets")
+	ErrSKUHasRestock        = errors.New("supply: sku is bound to automatic card restock")
+	ErrItemExpiring         = errors.New("supply: item is too close to expiry to be listed")
+	ErrItemSold             = errors.New("supply: item is already sold")
+	ErrCredentialsPurged    = errors.New("supply: credentials were purged after the retention period")
+	// ErrCredentialsUnavailable 表示已售的号无法取出凭据；不得用引用或空内容代替。
+	ErrCredentialsUnavailable = errors.New("supply: delivered credentials cannot be read")
 	// ErrDuplicate 表示占用写入时撞上唯一约束，调用方据此回滚并逐行定位重复项。
 	ErrDuplicate = errors.New("supply: login account or primary email is already claimed")
 	// ErrProofReused 表示付款凭证已经被另一个成品号引用。

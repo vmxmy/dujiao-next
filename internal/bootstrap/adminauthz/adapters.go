@@ -63,6 +63,14 @@ func (a adminAuthzRolePolicyAdapter) SetAdminRoles(adminID uint, roles []string)
 	return a.svc.SetAdminRoles(adminID, roles)
 }
 
+func (a adminAuthzRolePolicyAdapter) RoleIsSuperGrantOnly(role string) (bool, error) {
+	return a.svc.RoleIsSuperGrantOnly(role)
+}
+
+func (a adminAuthzRolePolicyAdapter) AdminHoldsSuperGrantOnly(adminID uint) (bool, error) {
+	return a.svc.AdminHoldsSuperGrantOnly(adminID)
+}
+
 type adminAuthzDirectoryAdapter struct {
 	admins admincontract.Store
 }

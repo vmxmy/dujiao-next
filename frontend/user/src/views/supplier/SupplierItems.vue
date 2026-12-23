@@ -12,6 +12,7 @@
         <SelectContent>
           <SelectItem :value="ALL">{{ t('supplierConsole.items.allStatuses') }}</SelectItem>
           <SelectItem v-for="value in SUPPLIER_ITEM_STATUSES" :key="value" :value="value">{{ t(`supplierConsole.statuses.${value}`) }}</SelectItem>
+          <SelectItem v-for="value in SUPPLIER_SALE_STATUSES" :key="value" :value="SALE_PREFIX + value">{{ t(`supplierConsole.saleStatuses.${value}`) }}</SelectItem>
         </SelectContent>
       </Select>
       <Button v-if="batchId" variant="outline" size="sm" as-child>
@@ -42,9 +43,9 @@
             <TableCell class="px-4 py-3 text-xs">{{ productLabel(item) }}</TableCell>
             <TableCell class="px-4 py-3 text-right text-xs tabular-nums">{{ item.supply_price }}</TableCell>
             <TableCell class="px-4 py-3">
-              <ResellerStatusBadge :label="t(`supplierConsole.statuses.${item.status}`)" :tone="supplierStatusTone(item.status)" />
-              <p v-if="item.status_reason" class="mt-1 max-w-[16rem] break-words text-xs text-muted-foreground">{{ item.status_reason }}</p>
-              <p v-else-if="item.delist_requested_at" class="mt-1 text-xs text-warning">{{ t('supplierConsole.items.delistRequested') }}</p>
+              <ResellerStatusBadge :label="t(supplierStatusKey(item))" :tone="supplierStatusTone(item)" />
+              <p v-if="item.status_reason" class="mt-1 max-w-[16rem] break-words text-xs text-muted-foreground">{{ reasonText(item.status_reason) }}</p>
+              <p v-else-if="item.delist_requested_at && item.sale_status !== 'sold'" class="mt-1 text-xs text-warning">{{ t('supplierConsole.items.delistRequested') }}</p>
             </TableCell>
             <TableCell class="px-4 py-3 text-xs text-muted-foreground">{{ formatResellerConsoleDate(item.created_at) }}</TableCell>
             <TableCell class="px-4 py-3 text-right">
@@ -59,7 +60,7 @@
           <ResellerRecordCard>
             <template #header>
               <span class="min-w-0 break-all font-mono text-xs text-foreground">{{ item.masked_fields.login_account }}</span>
-              <ResellerStatusBadge :label="t(`supplierConsole.statuses.${item.status}`)" :tone="supplierStatusTone(item.status)" />
+              <ResellerStatusBadge :label="t(supplierStatusKey(item))" :tone="supplierStatusTone(item)" />
             </template>
             <div class="col-span-2">
               <dt class="text-muted-foreground">{{ t('supplierConsole.fields.spec') }}</dt>
@@ -67,7 +68,7 @@
             </div>
             <div v-if="item.status_reason" class="col-span-2">
               <dt class="text-muted-foreground">{{ t('supplierConsole.fields.reason') }}</dt>
-              <dd class="mt-0.5 break-words">{{ item.status_reason }}</dd>
+              <dd class="mt-0.5 break-words">{{ reasonText(item.status_reason) }}</dd>
             </div>
             <div>
               <dt class="text-muted-foreground">{{ t('supplierConsole.fields.supply_price') }}</dt>
@@ -103,12 +104,13 @@ import ResellerSectionHeader from '../../components/reseller-console/ResellerSec
 import ResellerStatusBadge from '../../components/reseller-console/ResellerStatusBadge.vue'
 import { useSupplierText } from '../../composables/supplier/useSupplierText'
 import { formatResellerConsoleDate } from '../../utils/resellerConsole'
-import { SUPPLIER_ITEM_STATUSES, supplierStatusTone } from '../../utils/supplierConsole'
+import { SUPPLIER_ITEM_STATUSES, SUPPLIER_SALE_STATUSES, supplierStatusKey, supplierStatusTone } from '../../utils/supplierConsole'
 
 const ALL = '__all__'
+const SALE_PREFIX = 'sale:'
 const { t } = useI18n()
 const route = useRoute()
-const { productLabel } = useSupplierText()
+const { productLabel, reasonText } = useSupplierText()
 
 const status = ref(ALL)
 const batchId = computed(() => Number(route.query.batch_id) || 0)
@@ -121,12 +123,14 @@ const error = ref('')
 const load = async (target: number) => {
   loading.value = true
   error.value = ''
+  const saleStatus = status.value.startsWith(SALE_PREFIX) ? status.value.slice(SALE_PREFIX.length) : undefined
   try {
     const response = await supplierAPI.items({
       page: target,
       page_size: 20,
       batch_id: batchId.value || undefined,
-      status: status.value === ALL ? undefined : status.value,
+      status: status.value === ALL || saleStatus ? undefined : status.value,
+      sale_status: saleStatus,
     })
     items.value = response.data.data ?? []
     page.value = target

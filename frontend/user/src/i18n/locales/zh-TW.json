@@ -1633,6 +1633,17 @@
       "tlPending": "待處理"
     }
   },
+  "accountDelivery": {
+    "warrantyTitle": "保固說明",
+    "warranty": "交付後 24 小時內首次登入失敗可聯絡客服處理；登入成功後帳號被封不在保固範圍。",
+    "account": "{type} 帳號 {index} / {total}",
+    "loading": "正在讀取帳號憑據…",
+    "retry": "重試",
+    "show": "顯示",
+    "hide": "隱藏",
+    "copy": "複製",
+    "copyFailed": "複製失敗，請手動選取內容複製"
+  },
   "supplierConsole": {
     "title": "供應商控制台",
     "item": "成品號",
@@ -1660,10 +1671,17 @@
     },
     "statuses": {
       "pending": "待審核",
-      "approved": "已通過，待上架",
+      "approved": "已通過",
       "rejected": "已駁回",
       "withdrawn": "已撤回",
       "delisted": "已下架"
+    },
+    "saleStatuses": {
+      "unlisted": "待上架",
+      "on_sale": "在售",
+      "reserved": "已被下單，等待付款或交付",
+      "pending_delist": "待下架",
+      "sold": "已售出"
     },
     "items": {
       "description": "只顯示你提交的成品號。帳號資料提交後只顯示打碼內容。",
@@ -1713,7 +1731,9 @@
       "delistHint": "審核通過後不能修改或撤回，只能申請下架，由平台處理。",
       "delistSubmit": "提交申請",
       "delistPending": "已申請下架，等待平台處理。原因：{reason}",
-      "delistDismissed": "平台駁回了下架申請：{reason}"
+      "delistDismissed": "平台駁回了下架申請：{reason}",
+      "expiring": "剩餘期限不足，系統自動下架",
+      "purged": "憑據與付款憑證已超過保留期並清除"
     },
     "edit": {
       "title": "修改",

@@ -29,6 +29,7 @@ type Dependencies struct {
 	Transactions zovocardcontract.UnitOfWork
 	Products     zovocardcontract.ProductReader
 	SKUs         zovocardcontract.SKUReader
+	SupplySKUs   zovocardcontract.SupplySKUReader
 	Inventory    zovocardcontract.InventoryCounter
 	Provider     zovocardcontract.Provider
 	AppSecretKey string
@@ -50,6 +51,7 @@ type Service struct {
 	transactions zovocardcontract.UnitOfWork
 	products     zovocardcontract.ProductReader
 	skus         zovocardcontract.SKUReader
+	supplySKUs   zovocardcontract.SupplySKUReader
 	inventory    zovocardcontract.InventoryCounter
 	provider     zovocardcontract.Provider
 	encryptKey   []byte
@@ -75,6 +77,7 @@ func NewService(deps Dependencies) *Service {
 		transactions: deps.Transactions,
 		products:     deps.Products,
 		skus:         deps.SKUs,
+		supplySKUs:   deps.SupplySKUs,
 		inventory:    deps.Inventory,
 		provider:     deps.Provider,
 		encryptKey:   crypto.DeriveKey(deps.AppSecretKey),

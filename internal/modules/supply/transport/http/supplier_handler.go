@@ -1,6 +1,8 @@
 package supplyhttp
 
 import (
+	"slices"
+
 	"github.com/dujiao-next/internal/i18n"
 	supplyapp "github.com/dujiao-next/internal/modules/supply/application"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
@@ -222,12 +224,14 @@ func itemFilter(c *gin.Context) (supplycontract.ItemFilter, bool) {
 	supplierID, supplierErr := ginutil.ParseQueryUint(c.Query("supplier_id"), false)
 	batchID, batchErr := ginutil.ParseQueryUint(c.Query("batch_id"), false)
 	delistRequested, flagErr := ginutil.ParseQueryBool(c, "delist_requested")
-	if supplierErr != nil || batchErr != nil || flagErr != nil {
+	saleStatus := c.Query("sale_status")
+	saleStatusValid := saleStatus == "" || slices.Contains(supplydomain.SaleStatuses(), saleStatus)
+	if supplierErr != nil || batchErr != nil || flagErr != nil || !saleStatusValid {
 		respondBadRequest(c)
 		return supplycontract.ItemFilter{}, false
 	}
 	return supplycontract.ItemFilter{
-		SupplierID: supplierID, BatchID: batchID, Status: c.Query("status"),
+		SupplierID: supplierID, BatchID: batchID, Status: c.Query("status"), SaleStatus: saleStatus,
 		DelistRequested: delistRequested, Page: page, PageSize: pageSize,
 	}, true
 }

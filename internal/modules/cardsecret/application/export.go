@@ -227,6 +227,15 @@ func (s *Service) resolveExportTargetCardSecretIDs(ids []uint, batchID uint, fil
 func (s *Service) resolveBatchTargetCardSecretIDs(ids []uint, batchID uint, filter ListCardSecretInput) ([]uint, error) {
 	normalizedIDs := normalizeCardSecretIDs(ids)
 	if len(normalizedIDs) > 0 {
+		items, err := s.secretRepo.ListByIDs(normalizedIDs)
+		if err != nil {
+			return nil, ErrFetchFailed
+		}
+		for _, item := range items {
+			if item.Kind != cardsecretdomain.KindCard {
+				return nil, cardsecretcontract.ErrAccountManaged
+			}
+		}
 		return normalizedIDs, nil
 	}
 	if s.hasListFilter(filter) {

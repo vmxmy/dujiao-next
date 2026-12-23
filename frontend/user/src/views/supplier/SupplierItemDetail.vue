@@ -7,7 +7,7 @@
     <template v-if="item">
       <ResellerSectionHeader :title="`${t('supplierConsole.item')} #${item.id}`" :description="`${productLabel(item)} · ${t('supplierConsole.batch')} #${item.batch_id}`">
         <template #actions>
-          <ResellerStatusBadge :label="t(`supplierConsole.statuses.${item.status}`)" :tone="supplierStatusTone(item.status)" />
+          <ResellerStatusBadge :label="t(supplierStatusKey(item))" :tone="supplierStatusTone(item)" />
         </template>
       </ResellerSectionHeader>
 
@@ -28,7 +28,8 @@
           <div class="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[12rem_1fr]">
             <dt class="text-muted-foreground">{{ t('supplierConsole.fields.payment_proof') }}</dt>
             <dd>
-              <Button v-if="!proof" variant="outline" size="sm" @click="loadProof">{{ t('supplierConsole.detail.viewProof') }}</Button>
+              <span v-if="item.purged_at" class="text-muted-foreground">{{ t('supplierConsole.detail.purged') }}</span>
+              <Button v-else-if="!proof" variant="outline" size="sm" @click="loadProof">{{ t('supplierConsole.detail.viewProof') }}</Button>
               <a v-else :href="proof.url" target="_blank" rel="noopener" class="underline underline-offset-2">
                 <img v-if="proof.isImage" :src="proof.url" :alt="t('supplierConsole.fields.payment_proof')" class="max-h-80 rounded-xl border" />
                 <template v-else>{{ t('supplierConsole.detail.openProof') }}</template>
@@ -62,7 +63,7 @@
         </form>
       </Card>
 
-      <Card v-if="item.status === 'approved' && !item.delist_requested_at" class="p-4 sm:p-6">
+      <Card v-if="canRequestDelist(item)" class="p-4 sm:p-6">
         <form class="space-y-3" @submit.prevent="requestDelist">
           <h2 class="text-base font-bold">{{ t('supplierConsole.detail.delistTitle') }}</h2>
           <p class="text-sm text-muted-foreground">{{ t('supplierConsole.detail.delistHint') }}</p>
@@ -96,12 +97,12 @@ import SupplierFilePicker from '../../components/supplier/SupplierFilePicker.vue
 import { useSupplierText } from '../../composables/supplier/useSupplierText'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { toast } from '../../composables/useToast'
-import { changedValues, PROOF_ACCEPT, supplierStatusTone } from '../../utils/supplierConsole'
+import { canRequestDelist, changedValues, PROOF_ACCEPT, supplierStatusKey, supplierStatusTone } from '../../utils/supplierConsole'
 
 const { t } = useI18n()
 const route = useRoute()
 const { confirm } = useConfirmDialog()
-const { supplierText, productLabel } = useSupplierText()
+const { supplierText, productLabel, reasonText } = useSupplierText()
 
 const item = ref<SupplierItemDetail | null>(null)
 const error = ref('')
@@ -117,7 +118,8 @@ const proof = ref<{ url: string; isImage: boolean } | null>(null)
 
 const notice = computed(() => {
   if (!item.value) return ''
-  if (item.value.status_reason) return `${t('supplierConsole.fields.reason')}: ${item.value.status_reason}`
+  if (item.value.status_reason) return `${t('supplierConsole.fields.reason')}: ${reasonText(item.value.status_reason)}`
+  if (item.value.sale_status === 'sold') return ''
   if (item.value.delist_requested_at) return t('supplierConsole.detail.delistPending', { reason: item.value.delist_request_reason })
   if (item.value.delist_dismiss_reason) return t('supplierConsole.detail.delistDismissed', { reason: item.value.delist_dismiss_reason })
   return ''

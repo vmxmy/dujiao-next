@@ -74,6 +74,7 @@ func (c *Consumer) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(queue.TaskProcurementSyncAccepted, withPanicRecovery(queue.TaskProcurementSyncAccepted, c.handleProcurementSyncAccepted))
 	mux.HandleFunc(queue.TaskZovoCardReplenish, withPanicRecovery(queue.TaskZovoCardReplenish, c.handleZovoCardReplenish))
 	mux.HandleFunc(queue.TaskZovoCardReconcile, withPanicRecovery(queue.TaskZovoCardReconcile, c.handleZovoCardReconcile))
+	mux.HandleFunc(queue.TaskSupplyMaintenance, withPanicRecovery(queue.TaskSupplyMaintenance, c.handleSupplyMaintenance))
 	mux.HandleFunc(queue.TaskDownstreamCallback, withPanicRecovery(queue.TaskDownstreamCallback, c.handleDownstreamCallback))
 	mux.HandleFunc(queue.TaskReconciliationRun, withPanicRecovery(queue.TaskReconciliationRun, c.handleReconciliationRun))
 	mux.HandleFunc(queue.TaskBotNotify, withPanicRecovery(queue.TaskBotNotify, c.handleBotNotify))

@@ -40,7 +40,7 @@ func (s staticPublicProductQueries) GetPublicBySlugForTenant(reseller.TenantCont
 	return &product, nil
 }
 
-func (staticPublicProductQueries) ApplyAutoStockCounts([]productdomain.Product) error {
+func (staticPublicProductQueries) ApplyAutoStockCounts(reseller.TenantContext, []productdomain.Product) error {
 	return nil
 }
 

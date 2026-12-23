@@ -135,6 +135,11 @@ func (s *Service) AdminRefundToWallet(
 		} else if _, err := orderapp.SyncParentStatus(orderRepository, *order.ParentID, now); err != nil {
 			return ErrOrderUpdateFailed
 		}
+		if markRefunded {
+			if err := orderapp.ReleaseRefundedAccounts(tx, order.ID, now); err != nil {
+				return err
+			}
+		}
 		if s.affiliateRefund != nil {
 			if err := s.affiliateRefund.HandleOrderRefunded(
 				tx.Affiliates(),

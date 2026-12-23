@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { supplyAPI, type SupplyItemDetail, type SupplyRowError } from '@/api/supply'
+import { supplyAPI, type SupplyDelistResult, type SupplyItemDetail, type SupplyPublishResult, type SupplyRowError } from '@/api/supply'
 import FileInput from '@/components/FileInput.vue'
 import SupplyFieldInputs from '@/components/admin/SupplyFieldInputs.vue'
 import SupplyReasonDialog from '@/components/admin/SupplyReasonDialog.vue'
@@ -12,9 +12,9 @@ import { Input } from '@/components/ui/input'
 import { useAdminAuthStore } from '@/stores/auth'
 import { confirmAction } from '@/utils/confirm'
 import { formatDate, getLocalizedText } from '@/utils/format'
-import { notifySuccess } from '@/utils/notify'
+import { notifyError, notifySuccess } from '@/utils/notify'
 import { formatCurrentLocaleSkuSpec } from '@/utils/sku'
-import { changedValues, PROOF_ACCEPT, supplyStatusClass } from '@/utils/supply'
+import { changedValues, PROOF_ACCEPT, supplyItemStatusClass, supplyItemStatusKey, supplyReasonText } from '@/utils/supply'
 
 const props = defineProps<{ itemId: number | null }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
@@ -114,13 +114,32 @@ const runReason = async (reason: string) => {
     revealed.value = (await supplyAPI.revealItem(current.id, reason)).data.data.values as Record<string, string>
     return
   }
-  const requests: Record<Exclude<ReasonAction, 'reveal'>, () => Promise<unknown>> = {
+  if (reasonAction.value === 'delist') {
+    const result = (await supplyAPI.delistItem(current.id, reason)).data.data as SupplyDelistResult
+    await afterChange(t(result.pending > 0 ? 'admin.supply.review.delistPending' : 'admin.supply.review.done'))
+    return
+  }
+  const requests: Record<Exclude<ReasonAction, 'reveal' | 'delist'>, () => Promise<unknown>> = {
     reject: () => supplyAPI.rejectItem(current.id, { revision: current.revision, reason }),
-    delist: () => supplyAPI.delistItem(current.id, reason),
     dismiss: () => supplyAPI.dismissDelistRequest(current.id, reason),
   }
   await requests[reasonAction.value]()
   await afterChange(t('admin.supply.review.done'))
+}
+
+const publish = async () => {
+  if (!item.value) return
+  busy.value = true
+  try {
+    const result = (await supplyAPI.publishItems([item.value.id])).data.data as SupplyPublishResult
+    const failure = result.failures[0]
+    if (failure) notifyError(failure.message)
+    else await afterChange(t('admin.supply.items.published', { count: result.published }))
+  } catch {
+    // 请求层已提示错误
+  } finally {
+    busy.value = false
+  }
 }
 
 const loadProof = async () => {
@@ -173,8 +192,8 @@ const withdraw = async () => {
       <DialogHeader>
         <DialogTitle class="flex flex-wrap items-center gap-2">
           {{ t('admin.supply.item') }} #{{ itemId }}
-          <span v-if="item" class="inline-flex rounded-full border px-2 py-0.5 text-xs font-normal" :class="supplyStatusClass(item.status)">
-            {{ t(`admin.supply.statuses.${item.status}`) }}
+          <span v-if="item" class="inline-flex rounded-full border px-2 py-0.5 text-xs font-normal" :class="supplyItemStatusClass(item)">
+            {{ t(supplyItemStatusKey(item)) }}
           </span>
         </DialogTitle>
         <DialogDescription>
@@ -183,8 +202,9 @@ const withdraw = async () => {
       </DialogHeader>
 
       <div v-if="item" class="space-y-6">
-        <p v-if="item.status_reason" class="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm">{{ t('admin.supply.reason') }}: {{ item.status_reason }}</p>
-        <div v-if="item.delist_requested_at" class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-300">
+        <p v-if="item.status_reason" class="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm">{{ t('admin.supply.reason') }}: {{ supplyReasonText(item.status_reason, t) }}</p>
+        <p v-if="item.purged_at" class="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm">{{ t('admin.supply.review.purged', { date: formatDate(item.purged_at) }) }}</p>
+        <div v-if="item.delist_requested_at && item.sale_status !== 'sold'" class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-300">
           {{ t('admin.supply.review.delistRequested', { reason: item.delist_request_reason }) }}
         </div>
 
@@ -193,7 +213,7 @@ const withdraw = async () => {
             <h3 class="text-sm font-medium">{{ t('admin.supply.review.credentials') }}</h3>
             <div class="flex gap-2">
               <Button v-if="revealed" size="sm" variant="outline" @click="revealed = null">{{ t('admin.supply.review.hide') }}</Button>
-              <Button v-else-if="canReveal" size="sm" variant="outline" @click="askReason('reveal')">{{ t('admin.supply.review.reveal') }}</Button>
+              <Button v-else-if="canReveal && !item.purged_at" size="sm" variant="outline" @click="askReason('reveal')">{{ t('admin.supply.review.reveal') }}</Button>
             </div>
           </div>
           <dl class="divide-y divide-border rounded-md border border-border text-sm">
@@ -207,7 +227,7 @@ const withdraw = async () => {
               <dt class="text-muted-foreground">{{ t('admin.supply.fields.supply_price') }}</dt>
               <dd class="font-medium tabular-nums">{{ item.supply_price }}</dd>
             </div>
-            <div v-if="canViewProof" class="grid grid-cols-1 gap-1 px-3 py-2 sm:grid-cols-[11rem_1fr]">
+            <div v-if="canViewProof && !item.purged_at" class="grid grid-cols-1 gap-1 px-3 py-2 sm:grid-cols-[11rem_1fr]">
               <dt class="text-muted-foreground">{{ t('admin.supply.fields.payment_proof') }}</dt>
               <dd>
                 <Button v-if="!proof" size="sm" variant="outline" @click="loadProof">{{ t('admin.supply.review.viewProof') }}</Button>
@@ -245,7 +265,7 @@ const withdraw = async () => {
           <ul v-else class="space-y-2 text-sm">
             <li v-for="entry in item.history" :key="entry.item_id" class="rounded-md border border-border px-3 py-2">
               #{{ entry.item_id }} · {{ entry.supplier_name }} · {{ t(`admin.supply.statuses.${entry.status}`) }} · {{ formatDate(entry.updated_at) }}
-              <p v-if="entry.status_reason" class="mt-1 text-muted-foreground">{{ entry.status_reason }}</p>
+              <p v-if="entry.status_reason" class="mt-1 text-muted-foreground">{{ supplyReasonText(entry.status_reason, t) }}</p>
             </li>
           </ul>
         </section>
@@ -271,9 +291,10 @@ const withdraw = async () => {
           </div>
         </section>
 
-        <div v-if="canReview && item.status === 'approved'" class="flex flex-wrap justify-end gap-2">
+        <div v-if="canReview && item.status === 'approved' && item.sale_status !== 'sold'" class="flex flex-wrap justify-end gap-2">
+          <Button v-if="item.sale_status === 'unlisted'" :disabled="busy" @click="publish">{{ t('admin.supply.review.publish') }}</Button>
           <Button v-if="item.delist_requested_at" variant="outline" @click="askReason('dismiss')">{{ t('admin.supply.review.dismiss') }}</Button>
-          <Button variant="destructive" @click="askReason('delist')">{{ t('admin.supply.review.delist') }}</Button>
+          <Button v-if="item.sale_status !== 'pending_delist'" variant="destructive" @click="askReason('delist')">{{ t('admin.supply.review.delist') }}</Button>
         </div>
       </div>
 

@@ -146,6 +146,7 @@
         <!-- 右侧 5 列：吸顶结算账单 + 支付渠道 -->
         <aside class="atelier-card h-fit rounded-[16px] bg-card p-6 lg:sticky lg:top-[84px] lg:col-span-5">
           <h2 class="border-b pb-3.5 text-base font-bold tracking-[-0.015em]">{{ t('checkout.submitTitle') }}</h2>
+          <AccountWarrantyNotice v-if="showAccountWarranty" class="my-4" />
 
           <dl class="mt-4 space-y-2.5 text-sm text-muted-foreground">
             <div class="flex items-center justify-between">
@@ -291,6 +292,7 @@
 </template>
 
 <script setup lang="ts">
+import AccountWarrantyNotice from '../../components/shared/AccountWarrantyNotice.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, Check } from 'lucide-vue-next'
@@ -312,7 +314,7 @@ const { t } = useI18n()
 
 const {
   userAuthStore, getLocalizedText, formatPrice, getImageUrl,
-  isBuyNowMode, cartItems, totalItems, cartItemKey, checkoutItemImage, itemSkuDisplay,
+  isBuyNowMode, cartItems, showAccountWarranty, totalItems, cartItemKey, checkoutItemImage, itemSkuDisplay,
   itemStockExceeded, itemStockHint,
   checkoutItemCurrency, checkoutItemPriceParts, checkoutItemOriginalPriceParts, checkoutItemHasPriceDiscount,
   manualFormProducts, manualFormData, submitAttempted, getManualFieldLabel, getManualFieldPlaceholder, manualFieldError,

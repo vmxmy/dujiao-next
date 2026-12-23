@@ -1086,12 +1086,12 @@ onMounted(async () => {
               </TableRow>
               <TableRow v-for="secret in cardSecrets" :key="secret.id" class="hover:bg-muted/30">
                 <TableCell class="px-4 py-3">
-                  <Checkbox :model-value="selectedSecretIds.includes(secret.id)" @update:model-value="(v) => toggleSecretSelected(secret.id, v)" />
+                  <Checkbox v-if="!secret.kind" :model-value="selectedSecretIds.includes(secret.id)" @update:model-value="(v) => toggleSecretSelected(secret.id, v)" />
                 </TableCell>
                 <TableCell class="px-4 py-3">
                   <IdCell :value="secret.id" />
                 </TableCell>
-                <TableCell class="min-w-[100px] break-all px-4 py-3 font-mono text-xs text-muted-foreground">{{ secret.secret }}</TableCell>
+                <TableCell class="min-w-[100px] break-all px-4 py-3 font-mono text-xs text-muted-foreground">{{ secret.kind === 'account' ? t('admin.cardSecrets.listTable.account') : secret.secret }}</TableCell>
                 <TableCell class="min-w-[100px] px-4 py-3 text-xs text-muted-foreground">
                   <a
                     v-if="secret.product_id"
@@ -1142,7 +1142,7 @@ onMounted(async () => {
                 </TableCell>
                 <TableCell class="min-w-[100px] px-4 py-3 text-xs text-muted-foreground">{{ formatDate(secret.created_at) }}</TableCell>
                 <TableCell class="min-w-[100px] px-4 py-3 text-right">
-                  <Button size="sm" variant="outline" @click="openEditSecret(secret)">{{ t('admin.cardSecrets.actions.edit') }}</Button>
+                  <Button v-if="!secret.kind" size="sm" variant="outline" @click="openEditSecret(secret)">{{ t('admin.cardSecrets.actions.edit') }}</Button>
                 </TableCell>
               </TableRow>
             </TableBody>

@@ -342,6 +342,11 @@ func (s *Service) AdminManualRefund(input AdminManualRefundInput) (*orderdomain.
 				return ErrOrderUpdateFailed
 			}
 		}
+		if markRefunded {
+			if err := orderapp.ReleaseRefundedAccounts(tx, order.ID, now); err != nil {
+				return err
+			}
+		}
 		feeRefundedAmount := money.FromDecimal(decimal.Zero)
 		if input.PaymentFeeRefunded {
 			if paymentFeeRefundRootOrderID(&order) != feeSnapshot.rootOrderID {

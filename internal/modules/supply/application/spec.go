@@ -71,16 +71,50 @@ func (s *Service) CreateSpec(input SpecInput) (*supplydomain.Spec, error) {
 		AccountTypeCode: strings.TrimSpace(input.AccountTypeCode),
 		Enabled:         input.Enabled,
 	}
+	days := supplydomain.DefaultDelistDays
+	if input.DelistDays != nil {
+		days = *input.DelistDays
+	}
+	if !supplydomain.ValidDelistDays(days) {
+		return nil, supplycontract.ErrDelistDaysInvalid
+	}
+	spec.DelistDays = &days
 	if _, err := s.accountTypeForSpec(*spec); err != nil {
 		return nil, err
 	}
-	if err := s.store.CreateSpec(spec); err != nil {
+	if err := s.checkRestock(*spec); err != nil {
+		return nil, err
+	}
+	err := s.store.WithinTransaction(func(tx supplycontract.Store) error {
+		if spec.Enabled {
+			if err := reserveSKU(tx, spec.SKUID); err != nil {
+				return err
+			}
+		}
+		return tx.CreateSpec(spec)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return spec, nil
 }
 
-// UpdateSpec 调整账号类型与开关；已录入的成品号继续使用录入时的模板。
+// checkRestock 拒绝把仍绑定卡台补货的 SKU 开放供货，避免继续购买无法入库的卡密。
+func (s *Service) checkRestock(spec supplydomain.Spec) error {
+	if !spec.Enabled {
+		return nil
+	}
+	bound, err := s.restock.HasRestockBinding(spec.ProductID, spec.SKUID)
+	if err != nil {
+		return err
+	}
+	if bound {
+		return supplycontract.ErrSKUHasRestock
+	}
+	return nil
+}
+
+// UpdateSpec 调整账号类型、开关与临期天数；已录入的成品号继续使用录入时的模板，已上架的号按新天数重算可售期限。
 func (s *Service) UpdateSpec(id uint, input UpdateSpecInput) error {
 	spec, err := s.store.SpecByID(id)
 	if err != nil {
@@ -92,6 +126,13 @@ func (s *Service) UpdateSpec(id uint, input UpdateSpecInput) error {
 	updated := *spec
 	updated.AccountTypeCode = strings.TrimSpace(input.AccountTypeCode)
 	updated.Enabled = input.Enabled
+	days := spec.DelistBeforeDays()
+	if input.DelistDays != nil {
+		days = *input.DelistDays
+	}
+	if !supplydomain.ValidDelistDays(days) {
+		return supplycontract.ErrDelistDaysInvalid
+	}
 	// 商品已删除或改成人工交付时，仍要允许后台关闭供货。
 	if updated.Enabled {
 		if _, err := s.accountTypeForSpec(updated); err != nil {
@@ -102,7 +143,24 @@ func (s *Service) UpdateSpec(id uint, input UpdateSpecInput) error {
 	} else if accountType == nil {
 		return supplycontract.ErrAccountTypeNotFound
 	}
-	return s.store.UpdateSpec(id, updated.AccountTypeCode, updated.Enabled)
+	if !spec.Enabled {
+		if err := s.checkRestock(updated); err != nil {
+			return err
+		}
+	}
+	return s.store.WithinTransaction(func(tx supplycontract.Store) error {
+		if updated.Enabled && !spec.Enabled {
+			if err := reserveSKU(tx, updated.SKUID); err != nil {
+				return err
+			}
+		} else if _, err := tx.LockSKU(updated.SKUID); err != nil {
+			return err
+		}
+		if err := tx.UpdateSpec(id, updated.AccountTypeCode, updated.Enabled, days); err != nil {
+			return err
+		}
+		return applyDelistDays(tx, updated.SKUID, days)
+	})
 }
 
 // openSpec 读取仍开放供货的规格及其最新模板。

@@ -30,8 +30,8 @@ import (
 // depend on narrow contracts only.
 func NewHandler(c *container.Container) *channeltransport.Handler {
 	return channeltransport.New(channeltransport.Dependencies{
-		CategoryService: c.CategoryService, CategoryRepo: c.CategoryRepo,
-		ProductService: c.ProductReadService, ProductRepo: c.ProductRepo,
+		CategoryService: c.CategoryService, CategoryRepo: c.ExternalCatalog,
+		ProductService: c.ExternalProductReadService, ProductRepo: c.ExternalCatalog,
 		ProductMappingRepo: c.ProductMappingRepo, SKUMappingRepo: c.SKUMappingRepo,
 		UserAuthService: identityAdapter{auth: c.UserAuthService}, MemberLevelService: c.MemberLevelService,
 		SettingService: c.SettingService, OrderService: orderAdapter{orders: c.OrderService},

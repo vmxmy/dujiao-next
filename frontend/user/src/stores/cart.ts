@@ -19,6 +19,7 @@ export interface CartItem {
     skuStockQuantityHidden?: boolean
     skuStockEnforced?: boolean
     skuStockSnapshotAt?: string
+    skuIsAccount?: boolean
     slug: string
     title: any
     priceAmount: string

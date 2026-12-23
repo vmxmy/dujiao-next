@@ -2,6 +2,7 @@ package supplyhttp
 
 import (
 	"github.com/dujiao-next/internal/i18n"
+	"github.com/dujiao-next/internal/logger"
 	supplyapp "github.com/dujiao-next/internal/modules/supply/application"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
@@ -18,7 +19,7 @@ type AdminService interface {
 	ListSuppliers(filter supplycontract.SupplierFilter) ([]supplyapp.SupplierView, int64, error)
 	CreateSupplier(input supplyapp.CreateSupplierInput) (*supplydomain.Supplier, error)
 	UpdateSupplier(id uint, input supplyapp.UpdateSupplierInput) error
-	DisableSupplier(id, adminID uint, reason string) (int64, error)
+	DisableSupplier(id, adminID uint, reason string) (supplycontract.DelistResult, error)
 	EnableSupplier(id uint) error
 	ListSpecs() ([]supplyapp.SpecView, error)
 	CreateSpec(input supplyapp.SpecInput) (*supplydomain.Spec, error)
@@ -27,14 +28,15 @@ type AdminService interface {
 	ListAdminBatches(filter supplycontract.BatchFilter) ([]supplyapp.AdminBatchView, int64, error)
 	SubmitBatch(input supplyapp.SubmitInput) (*supplyapp.SubmitResult, error)
 	ImportBatch(input supplyapp.ImportInput) (*supplyapp.SubmitResult, error)
-	DelistBatch(batchID, adminID uint, reason string) (int64, error)
+	DelistBatch(batchID, adminID uint, reason string) (supplycontract.DelistResult, error)
 	ListAdminItems(filter supplycontract.ItemFilter) ([]supplyapp.AdminItemView, int64, error)
 	GetAdminItem(id uint) (*supplyapp.AdminItemDetail, error)
 	UpdateItem(id uint, input supplyapp.UpdateItemInput) ([]supplyapp.RowError, error)
 	WithdrawItem(supplierID, id uint) error
 	ApproveItem(id, adminID uint, input supplyapp.ApproveInput) error
 	RejectItem(id, adminID uint, revision int, reason string) error
-	DelistItem(id, adminID uint, reason string) error
+	DelistItem(id, adminID uint, reason string) (supplycontract.DelistResult, error)
+	PublishItem(id uint) error
 	DismissDelistRequest(id uint, reason string) error
 	RevealCredentials(input supplyapp.RevealInput) (map[string]string, error)
 	UploadProof(supplierID uint, content []byte) (uint, error)
@@ -194,7 +196,7 @@ func (h *AdminHandler) DelistBatch(c *gin.Context) {
 	h.delistMany(c, h.service.DelistBatch)
 }
 
-func (h *AdminHandler) delistMany(c *gin.Context, delist func(id, adminID uint, reason string) (int64, error)) {
+func (h *AdminHandler) delistMany(c *gin.Context, delist func(id, adminID uint, reason string) (supplycontract.DelistResult, error)) {
 	adminID, id, ok := adminAndID(c)
 	if !ok {
 		return
@@ -203,12 +205,12 @@ func (h *AdminHandler) delistMany(c *gin.Context, delist func(id, adminID uint, 
 	if !ok {
 		return
 	}
-	delisted, err := delist(id, adminID, reason)
+	result, err := delist(id, adminID, reason)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	response.Success(c, gin.H{"delisted": delisted})
+	response.Success(c, result)
 }
 
 func (h *AdminHandler) ListItems(c *gin.Context) {
@@ -262,15 +264,41 @@ func (h *AdminHandler) RejectItem(c *gin.Context) {
 }
 
 func (h *AdminHandler) DelistItem(c *gin.Context) {
-	adminID, id, ok := adminAndID(c)
-	if !ok {
+	h.delistMany(c, h.service.DelistItem)
+}
+
+type publishFailure struct {
+	ID      uint   `json:"id"`
+	Message string `json:"message"`
+}
+
+// PublishItems 批量上架已通过、还没有上架的成品号；每个号单独处理，失败的逐个给出原因。
+func (h *AdminHandler) PublishItems(c *gin.Context) {
+	var request struct {
+		IDs []uint `json:"ids"`
+	}
+	if !bindJSON(c, &request) {
 		return
 	}
-	reason, ok := bindReason(c)
-	if !ok {
+	if len(request.IDs) == 0 || len(request.IDs) > supplydomain.MaxBatchItems {
+		respondBadRequest(c)
 		return
 	}
-	respondDone(c, h.service.DelistItem(id, adminID, reason))
+	published := 0
+	failures := make([]publishFailure, 0)
+	for _, id := range request.IDs {
+		err := h.service.PublishItem(id)
+		if err == nil {
+			published++
+			continue
+		}
+		code, key := resolveError(err)
+		if code == response.CodeInternal {
+			logger.Errorw("supply_publish_item_failed", "item_id", id, "error", err)
+		}
+		failures = append(failures, publishFailure{ID: id, Message: i18n.T(i18n.ResolveLocale(c), key)})
+	}
+	response.Success(c, gin.H{"published": published, "failures": failures})
 }
 
 func (h *AdminHandler) DismissDelistRequest(c *gin.Context) {

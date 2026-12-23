@@ -26,9 +26,9 @@ import (
 func NewHandler(c *container.Container) *upstreamtransport.Handler {
 	return upstreamtransport.New(upstreamtransport.Dependencies{
 		Categories:        c.CategoryRepo,
-		Products:          productServiceAdapter{products: c.ProductReadService},
+		Products:          productServiceAdapter{products: c.ExternalProductReadService},
 		Users:             c.UserStore,
-		ProductRepository: c.ProductRepo,
+		ProductRepository: c.ExternalCatalog,
 		SKUs:              c.ProductSKURepo,
 		ProductMappings:   c.ProductMappingRepo,
 		SKUMappings:       c.SKUMappingRepo,

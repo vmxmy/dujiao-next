@@ -45,6 +45,7 @@ type Dependencies struct {
 	CardSecretBatches CardSecretBatchStore
 	Products          zovocardcontract.ProductReader
 	SKUs              zovocardcontract.SKUReader
+	SupplySKUs        zovocardcontract.SupplySKUReader
 	Provider          zovocardcontract.Provider
 	AppSecretKey      string
 	ReconcileStates   zovocardcontract.ReconcileStateRepository
@@ -55,7 +56,7 @@ type Dependencies struct {
 func New(deps Dependencies) (*zovocardapp.Service, error) {
 	if deps.Configs == nil || deps.Bindings == nil || deps.Jobs == nil || deps.ImportedCDKs == nil ||
 		deps.CardSecrets == nil || deps.CardSecretBatches == nil || deps.Products == nil || deps.SKUs == nil ||
-		deps.Provider == nil || deps.ReconcileStates == nil {
+		deps.SupplySKUs == nil || deps.Provider == nil || deps.ReconcileStates == nil {
 		return nil, errors.New("zovocard bootstrap: missing dependency")
 	}
 	return zovocardapp.NewService(zovocardapp.Dependencies{
@@ -71,6 +72,7 @@ func New(deps Dependencies) (*zovocardapp.Service, error) {
 		},
 		Products:     deps.Products,
 		SKUs:         deps.SKUs,
+		SupplySKUs:   deps.SupplySKUs,
 		Inventory:    deps.CardSecrets,
 		Provider:     deps.Provider,
 		AppSecretKey: deps.AppSecretKey,

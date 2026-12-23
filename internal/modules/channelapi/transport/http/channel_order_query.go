@@ -5,8 +5,10 @@ import (
 	"strings"
 	"time"
 
+	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 
+	"github.com/dujiao-next/internal/i18n"
 	"github.com/dujiao-next/internal/logger"
 	"github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
@@ -310,7 +312,7 @@ func buildChannelOrderDetailResponse(order *orderdomain.Order, locale string) gi
 			childResp["fulfillment"] = gin.H{
 				"status":       child.Fulfillment.Status,
 				"type":         child.Fulfillment.Type,
-				"payload":      child.Fulfillment.Payload,
+				"payload":      channelFulfillmentPayload(child.Fulfillment, locale),
 				"delivered_at": child.Fulfillment.DeliveredAt,
 				"instructions": childInstructions,
 			}
@@ -327,7 +329,7 @@ func buildChannelOrderDetailResponse(order *orderdomain.Order, locale string) gi
 	}
 	if order.Fulfillment != nil {
 		resp["fulfillment_status"] = order.Fulfillment.Status
-		resp["fulfillment_result"] = order.Fulfillment.Payload
+		resp["fulfillment_result"] = channelFulfillmentPayload(order.Fulfillment, locale)
 		resp["fulfillment_delivered_at"] = order.Fulfillment.DeliveredAt
 		resp["fulfillment_instructions"] = parentInstructions
 	} else {
@@ -338,6 +340,14 @@ func buildChannelOrderDetailResponse(order *orderdomain.Order, locale string) gi
 	}
 
 	return resp
+}
+
+// channelFulfillmentPayload 返回渠道可以展示的交付内容；成品号只提示去网站订单页查看，不提供引用或凭据。
+func channelFulfillmentPayload(fulfillment *fulfillmentdomain.Fulfillment, locale string) string {
+	if len(fulfillment.AccountRefs) > 0 {
+		return i18n.T(locale, "order.account_delivery_notice")
+	}
+	return fulfillment.Payload
 }
 
 func channelOrderFulfillmentType(order *orderdomain.Order) string {

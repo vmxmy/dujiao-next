@@ -92,3 +92,16 @@ func (o *Order) TruncateFulfillmentPayload() {
 		o.Children[i].TruncateFulfillmentPayload()
 	}
 }
+
+// HasDeliveredAccounts 判断订单或子订单是否交付过成品号。
+func (o *Order) HasDeliveredAccounts() bool {
+	if o.Fulfillment != nil && len(o.Fulfillment.AccountRefs) > 0 {
+		return true
+	}
+	for i := range o.Children {
+		if o.Children[i].HasDeliveredAccounts() {
+			return true
+		}
+	}
+	return false
+}

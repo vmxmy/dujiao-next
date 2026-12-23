@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	supplyapp "github.com/dujiao-next/internal/modules/supply/application"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
@@ -215,7 +216,7 @@ func TestWildcardRolesCannotRevealOrReadProofs(t *testing.T) {
 			role          string
 			reveal, proof bool
 		}{
-			{"readonly_auditor", false, false}, {"operations", false, true}, {"credential_viewer", true, false},
+			{"readonly_auditor", false, false}, {"operations", false, false}, {"credential_viewer", true, false}, {"supply_proof_viewer", false, true},
 			{"support", false, false}, {"integration", false, false}, {"finance", false, false}, {"system_admin", false, false},
 			{"exact_reveal", true, false}, {"exact_proof", false, true},
 		} {
@@ -227,7 +228,7 @@ func TestWildcardRolesCannotRevealOrReadProofs(t *testing.T) {
 	})
 }
 
-func TestApprovalDoesNotCreateSellableStock(t *testing.T) {
+func TestApprovalListsOneSellableReference(t *testing.T) {
 	forEachDatabase(t, func(t *testing.T, f *fixture) {
 		admin := f.superAdmin(t, "admin")
 		supplier := f.supplier(t, admin, "alpha")
@@ -251,17 +252,22 @@ func TestApprovalDoesNotCreateSellableStock(t *testing.T) {
 		approved := f.call(t, admin, http.MethodPost, approve, approval(current))
 		require.Equal(t, 0, approved.StatusCode, approved.raw)
 
-		require.Zero(t, f.count(t, "card_secrets"))
+		require.Equal(t, 400, f.call(t, admin, http.MethodPost, approve, approval(current)).StatusCode, "重复通过不能再生成一行库存")
+
+		var cards []cardsecretdomain.Secret
+		require.NoError(t, f.db.Find(&cards).Error)
+		require.Len(t, cards, 1)
+		require.Equal(t, cardsecretdomain.KindAccount, cards[0].Kind)
+		require.Equal(t, fmt.Sprintf("account-item:%.0f", item["id"]), cards[0].Secret)
 		require.Zero(t, f.count(t, "card_secret_batches"))
-		available, err := f.c.CardSecretRepo.CountAvailable(f.product.ID, f.sku.ID)
-		require.NoError(t, err)
-		require.Zero(t, available)
 		public := f.call(t, "", http.MethodGet, "/public/products/claude-account", nil).ok(t)
-		require.EqualValues(t, 0, public["auto_stock_available"])
+		require.EqualValues(t, 1, public["auto_stock_available"])
+		require.Equal(t, true, public["skus"].([]any)[0].(map[string]any)["is_account"])
 
 		// 通过后供应商不能再改或撤，只能申请下架。
 		current = f.call(t, supplier.token, http.MethodGet, itemPath("/supplier", item, ""), nil).ok(t)
 		require.Equal(t, "approved", current["status"])
+		require.Equal(t, "on_sale", current["sale_status"])
 		require.Equal(t, 400, f.call(t, supplier.token, http.MethodPut, itemPath("/supplier", item, ""),
 			map[string]any{"revision": current["revision"], "supply_price": "99"}).StatusCode)
 		require.Equal(t, 400, f.call(t, supplier.token, http.MethodPost, itemPath("/supplier", item, "/withdraw"), nil).StatusCode)

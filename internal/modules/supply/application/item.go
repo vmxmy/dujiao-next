@@ -177,6 +177,14 @@ func (s *Service) RequestDelist(supplierID, id uint, rawReason string) error {
 	if item.Status != supplydomain.ItemStatusApproved || item.DelistRequestedAt != nil {
 		return supplycontract.ErrItemState
 	}
+	switch status, err := s.saleStatusOf(*item); {
+	case err != nil:
+		return err
+	case status == supplydomain.SaleStatusSold:
+		return supplycontract.ErrItemSold
+	case status == supplydomain.SaleStatusPendingDelist:
+		return supplycontract.ErrItemState
+	}
 	now := s.now()
 	updated := *item
 	updated.DelistRequestedAt = &now
@@ -185,8 +193,12 @@ func (s *Service) RequestDelist(supplierID, id uint, rawReason string) error {
 	return s.saveTransition(updated)
 }
 
-// saveTransition 保存状态变更；进入关闭状态时在同一事务内释放占用。
+// saveTransition 保存不涉及卡密库存的状态变更；进入关闭状态时记录关闭时间，并在同一事务内释放占用。
 func (s *Service) saveTransition(updated supplydomain.Item) error {
+	if updated.IsClosed() {
+		now := s.now()
+		updated.ClosedAt = &now
+	}
 	return s.store.WithinTransaction(func(tx supplycontract.Store) error {
 		saved, err := tx.UpdateItem(updated)
 		if err != nil {
@@ -195,7 +207,7 @@ func (s *Service) saveTransition(updated supplydomain.Item) error {
 		if !saved {
 			return supplycontract.ErrItemChanged
 		}
-		if updated.Status == supplydomain.ItemStatusPending || updated.Status == supplydomain.ItemStatusApproved {
+		if !updated.IsClosed() {
 			return nil
 		}
 		return tx.ReleaseItemClaims(updated.ID)
@@ -246,14 +258,18 @@ func (s *Service) itemViews(items []supplydomain.Item) ([]ItemView, error) {
 	if err != nil {
 		return nil, err
 	}
+	saleStatuses, err := s.saleStatuses(items)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]ItemView, 0, len(items))
 	for _, item := range items {
 		views = append(views, ItemView{
-			ID: item.ID, BatchID: item.BatchID, Status: item.Status, Revision: item.Revision,
+			ID: item.ID, BatchID: item.BatchID, Status: item.Status, SaleStatus: saleStatuses[item.ID], Revision: item.Revision,
 			AccountTypeID: item.AccountTypeID, MaskedFields: item.MaskedFields, SupplyPrice: item.SupplyPrice,
 			PaymentProofID: item.PaymentProofID, StatusReason: item.StatusReason,
 			DelistRequestedAt: item.DelistRequestedAt, DelistRequestReason: item.DelistRequestReason,
-			DelistDismissReason: item.DelistDismissReason, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
+			DelistDismissReason: item.DelistDismissReason, PurgedAt: item.PurgedAt, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
 			ProductLabel: labels.label(item.ProductID, item.SKUID),
 		})
 	}

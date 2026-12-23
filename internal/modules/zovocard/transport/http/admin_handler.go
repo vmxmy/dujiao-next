@@ -283,6 +283,7 @@ var errorMappings = []errorMapping{
 	{zovocardcontract.ErrBindingInvalid, response.CodeBadRequest, "error.zovocard_binding_invalid"},
 	{zovocardcontract.ErrBindingExists, response.CodeBadRequest, "error.zovocard_binding_exists"},
 	{zovocardcontract.ErrTargetInvalid, response.CodeBadRequest, "error.zovocard_target_invalid"},
+	{zovocardcontract.ErrTargetSupplied, response.CodeBadRequest, "error.card_secret_account_sku"},
 	{zovocardcontract.ErrCountInvalid, response.CodeBadRequest, "error.zovocard_count_invalid"},
 	{zovocardcontract.ErrJobNotFound, response.CodeNotFound, "error.zovocard_job_not_found"},
 	{zovocardcontract.ErrJobNotRetryable, response.CodeBadRequest, "error.zovocard_job_not_retryable"},

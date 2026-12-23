@@ -105,3 +105,19 @@ func (c *Consumer) handleReconciliationRun(ctx context.Context, task *asynq.Task
 	}
 	return nil
 }
+
+// handleSupplyMaintenance 下架临期成品号，并清除保留期已满的凭据与付款凭证。
+func (c *Consumer) handleSupplyMaintenance(_ context.Context, _ *asynq.Task) error {
+	if c == nil || c.SupplyService == nil {
+		logger.Debugw("worker_supply_maintenance_skip_nil", "consumer_nil", c == nil)
+		return nil
+	}
+	report, err := c.SupplyService.RunMaintenance()
+	if report.Expired > 0 || report.Purged > 0 {
+		logger.Infow("worker_supply_maintenance_done", "expired", report.Expired, "purged", report.Purged)
+	}
+	if err != nil {
+		logger.Warnw("worker_supply_maintenance_failed", "error", err)
+	}
+	return err
+}

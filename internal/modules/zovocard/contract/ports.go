@@ -116,6 +116,11 @@ type SKUReader interface {
 	GetByID(id uint) (*productdomain.ProductSKU, error)
 }
 
+// SupplySKUReader 判断 SKU 是否由供货独占；独占的 SKU 不能由卡台补货。
+type SupplySKUReader interface {
+	IsSupplySKU(skuID uint) (bool, error)
+}
+
 // InventoryCounter 统计 SKU 可用卡密数量。
 type InventoryCounter interface {
 	CountAvailable(productID, skuID uint) (int64, error)

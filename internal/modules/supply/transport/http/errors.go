@@ -45,6 +45,12 @@ var errorMappings = []errorMapping{
 	{supplycontract.ErrReasonTooLong, response.CodeBadRequest, "error.supply_reason_too_long"},
 	{supplycontract.ErrHandoverIncomplete, response.CodeBadRequest, "error.supply_handover_incomplete"},
 	{supplycontract.ErrPriceMismatch, response.CodeBadRequest, "error.supply_price_mismatch"},
+	{supplycontract.ErrDelistDaysInvalid, response.CodeBadRequest, "error.supply_delist_days_invalid"},
+	{supplycontract.ErrSKUHasCardStock, response.CodeBadRequest, "error.supply_sku_has_card_stock"},
+	{supplycontract.ErrSKUHasRestock, response.CodeBadRequest, "error.supply_sku_has_restock"},
+	{supplycontract.ErrItemExpiring, response.CodeBadRequest, "error.supply_item_expiring"},
+	{supplycontract.ErrItemSold, response.CodeBadRequest, "error.supply_item_sold"},
+	{supplycontract.ErrCredentialsPurged, response.CodeBadRequest, "error.supply_credentials_purged"},
 	{supplycontract.ErrDuplicate, response.CodeBadRequest, "error.supply_field_duplicate"},
 }
 

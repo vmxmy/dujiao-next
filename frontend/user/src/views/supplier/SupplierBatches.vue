@@ -20,7 +20,7 @@
           </template>
           <div class="col-span-2 flex flex-wrap gap-2">
             <template v-for="status in SUPPLIER_ITEM_STATUSES" :key="status">
-              <ResellerStatusBadge v-if="batch.status_counts?.[status]" :tone="supplierStatusTone(status)">
+              <ResellerStatusBadge v-if="batch.status_counts?.[status]" :tone="supplierStatusTone({ status, sale_status: '' })">
                 {{ t(`supplierConsole.statuses.${status}`) }} {{ batch.status_counts[status] }}
               </ResellerStatusBadge>
             </template>

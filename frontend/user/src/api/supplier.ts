@@ -30,10 +30,15 @@ export interface SupplierSpec extends SupplierProductLabel {
 
 export type SupplierItemStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'delisted'
 
+/** 只有已通过的号才有售卖状态，由平台库存推导。 */
+export type SupplierSaleStatus = 'unlisted' | 'on_sale' | 'reserved' | 'pending_delist' | 'sold'
+
 export interface SupplierItem extends SupplierProductLabel {
     id: number
     batch_id: number
     status: SupplierItemStatus
+    sale_status: SupplierSaleStatus | ''
+    purged_at: string | null
     revision: number
     masked_fields: Record<string, string>
     supply_price: string

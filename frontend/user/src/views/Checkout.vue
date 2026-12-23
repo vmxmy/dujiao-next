@@ -134,6 +134,7 @@
 
         <aside class="theme-float h-fit rounded-[22px] bg-card p-5 md:rounded-[28px] md:p-6 lg:sticky lg:top-24 lg:col-span-5">
           <h2 :class="panelTitle">{{ t('checkout.submitTitle') }}</h2>
+          <AccountWarrantyNotice v-if="showAccountWarranty" class="my-4" />
 
           <!-- 没有金额的优惠行不占位 -->
           <dl class="mt-4 space-y-2.5 text-sm text-muted-foreground">
@@ -258,6 +259,7 @@
 </template>
 
 <script setup lang="ts">
+import AccountWarrantyNotice from '../components/shared/AccountWarrantyNotice.vue'
 import { useI18n } from 'vue-i18n'
 import { pageAlertVariant, pageAlertToneClass } from '../utils/alerts'
 import ImageCaptcha from '../components/captcha/ImageCaptcha.vue'
@@ -279,7 +281,7 @@ const panelTitle = 'text-[17px] font-bold'
 
 const {
   userAuthStore, getLocalizedText, formatPrice, getImageUrl,
-  isBuyNowMode, cartItems, totalItems, cartItemKey, checkoutItemImage, itemSkuDisplay,
+  isBuyNowMode, cartItems, showAccountWarranty, totalItems, cartItemKey, checkoutItemImage, itemSkuDisplay,
   itemStockExceeded, itemStockHint,
   checkoutItemCurrency, checkoutItemPriceParts, checkoutItemOriginalPriceParts, checkoutItemHasPriceDiscount,
   manualFormProducts, manualFormData, submitAttempted, getManualFieldLabel, getManualFieldPlaceholder, manualFieldError,

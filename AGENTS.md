@@ -34,7 +34,7 @@
 3. **后台 RBAC**：所有 `/api/v1/admin/...` 路由经过 Casbin。新增 / 删除 / 重命名 admin 路由时，必须同步更新
    `internal/authz/bootstrap.go` 的 `BuiltinRoleSeeds()`，否则只有超级管理员能访问。按职责归入角色：
    - 商品 / 分类 / 卡密 / 会员等级 → `operations`
-   - 供应商 / 成品号录入与审核 → `operations`；查看成品号凭据原文 → `credential_viewer`（单独授予，不要并入其他角色）
+   - 供应商 / 成品号录入与审核 → `operations`；查看成品号凭据原文 → `credential_viewer`；读取付款凭证 → `supply_proof_viewer`（后两者单独授予，不要并入其他角色）
    - 订单 / 退款 / 用户 / 钱包 / 客服 → `support`
    - 上游对接 / 产品映射 / 采购 / 对账 / 凭证 → `integration`
    - 支付 / 财务 / 分销提现 → `finance`
@@ -42,7 +42,7 @@
    - 全员可读、自助接口（改自己密码、自己 2FA）→ `readonly_auditor`
 
    策略用 `keyMatch2`，`/admin/products/:id` 会匹配 `/admin/products/batch-status`，加策略前确认是否已被通配覆盖。
-   查看成品号凭据原文、读取付款凭证必须有精确策略，`/admin/*` 等通配策略不算授权，见 `internal/authz/service.go` 的 `explicitOnlyPolicies`。
+   查看成品号凭据原文、读取付款凭证必须有精确策略，`/admin/*` 等通配策略不算授权，见 `internal/authz/service.go` 的 `explicitOnlyPolicies`；这两项只有超级管理员能授予或分配。
    `internal/app/httpserver/rbac_coverage_test.go` 会校验覆盖情况。
 4. **i18n**：API 返回给用户的文案走 `internal/i18n/messages.go` 的消息 key，三种语言（`zh-CN`、`zh-TW`、`en-US`）同时补齐。
 5. **新增顶层路由前缀**：`/api`、`/uploads`、`/health` 是保留前缀，未命中返回 404 而非 SPA 首页。新增后端顶层前缀时同步更新 `internal/web/handler.go` 的 `reservedPaths`。

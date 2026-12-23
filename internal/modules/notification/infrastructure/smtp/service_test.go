@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dujiao-next/internal/config"
+	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/i18n"
 	notificationcontract "github.com/dujiao-next/internal/modules/notification/contract"
 	settingsmessaging "github.com/dujiao-next/internal/modules/settings/schema/messaging"
@@ -539,5 +540,19 @@ func TestIsSMTPAlreadyClosedError(t *testing.T) {
 				t.Fatalf("isSMTPAlreadyClosedError() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestAccountOrderEmailPointsToOrderPage(t *testing.T) {
+	const url = "https://shop.example.com/orders/DJ-1"
+	input := notificationcontract.OrderStatusEmailInput{OrderNo: "DJ-1", Status: constants.OrderStatusCompleted, AccountOrderURL: url}
+	for _, locale := range []string{constants.LocaleZhCN, constants.LocaleZhTW, constants.LocaleEnUS} {
+		_, builtin := buildOrderStatusContent(input, locale)
+		_, templated := buildOrderStatusContentFromTemplate(input, locale, settingsmessaging.DefaultOrderEmailTemplateSetting())
+		for _, body := range []string{builtin, templated} {
+			if !strings.Contains(body, url) || strings.Contains(body, "email.order_status.account_tip") {
+				t.Fatalf("%s: missing order link: %q", locale, body)
+			}
+		}
 	}
 }

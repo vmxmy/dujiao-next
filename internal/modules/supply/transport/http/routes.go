@@ -20,6 +20,7 @@ func RegisterAdminRoutes(admin gin.IRoutes, handler *AdminHandler) {
 	admin.POST("/supply/batches/import", handler.ImportSelfBatch)
 	admin.POST("/supply/batches/:id/delist", handler.DelistBatch)
 	admin.GET("/supply/items", handler.ListItems)
+	admin.POST("/supply/items/publish", handler.PublishItems)
 	admin.GET("/supply/items/:id", handler.GetItem)
 	admin.PUT("/supply/items/:id", handler.UpdateSelfItem)
 	admin.POST("/supply/items/:id/withdraw", handler.WithdrawSelfItem)

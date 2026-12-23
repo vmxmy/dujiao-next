@@ -42,6 +42,9 @@ func Migrate(db *gorm.DB) error {
 	); err != nil {
 		return err
 	}
+	if err := backfillListing(db); err != nil {
+		return err
+	}
 	for _, accountType := range supplydomain.BuiltinAccountTypes() {
 		if _, err := insertIgnoringConflict(db, &accountType); err != nil {
 			return err

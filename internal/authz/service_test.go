@@ -256,3 +256,49 @@ func TestImmutableBuiltinRoleRejectsPolicyMutationAndDeletion(t *testing.T) {
 		t.Fatal("rejected policy revoke must preserve builtin policy")
 	}
 }
+
+func TestUpgradeRevokesUngovernedCredentialGrantsOnce(t *testing.T) {
+	svc := setupAuthzServiceTest(t)
+	// 旧版本写入的状态：运营角色带付款凭证权限，自定义角色与管理员由非超级管理员授予凭据权限。
+	for _, rule := range [][]string{
+		{"role:operations", "/admin/supply/payment-proofs/:id", "GET"},
+		{"role:credential_viewer", "/admin/supply/items/:id/reveal", "POST"},
+		{"role:custom", "/admin/supply/items/:id/reveal", "POST"},
+		{"role:custom", "/admin/products", "GET"},
+	} {
+		if _, err := svc.enforcer.AddPolicy(rule); err != nil {
+			t.Fatalf("seed policy failed: %v", err)
+		}
+	}
+	for adminID, role := range map[uint]string{1: "operations", 2: "credential_viewer", 3: "custom"} {
+		if err := svc.SetAdminRoles(adminID, []string{role}); err != nil {
+			t.Fatalf("seed role failed: %v", err)
+		}
+	}
+	if err := svc.BootstrapBuiltinRoles(); err != nil {
+		t.Fatalf("bootstrap failed: %v", err)
+	}
+	for adminID := uint(1); adminID <= 3; adminID++ {
+		if holds, err := svc.AdminHoldsSuperGrantOnly(adminID); err != nil || holds {
+			t.Fatalf("admin %d still holds credential access: %v %v", adminID, holds, err)
+		}
+	}
+	if allow, err := svc.EnforceAdmin(3, "/admin/products", "GET"); err != nil || !allow {
+		t.Fatalf("unrelated policy must remain: %v %v", allow, err)
+	}
+
+	if err := svc.SetAdminRoles(2, []string{"credential_viewer"}); err != nil {
+		t.Fatalf("grant after upgrade failed: %v", err)
+	}
+	if err := svc.GrantRolePolicy("custom", "/admin/supply/payment-proofs/:id", "GET"); err != nil {
+		t.Fatalf("grant after upgrade failed: %v", err)
+	}
+	if err := svc.BootstrapBuiltinRoles(); err != nil {
+		t.Fatalf("second bootstrap failed: %v", err)
+	}
+	for _, adminID := range []uint{2, 3} {
+		if holds, err := svc.AdminHoldsSuperGrantOnly(adminID); err != nil || !holds {
+			t.Fatalf("later restart must keep grants of admin %d: %v %v", adminID, holds, err)
+		}
+	}
+}

@@ -152,6 +152,8 @@ func buildOrderStatusContentFromTemplate(input notificationcontract.OrderStatusE
 		body = strings.TrimRight(body, "\n") + "\n\n" + strings.TrimSpace(input.Instructions)
 	}
 
+	body = appendAccountOrderTip(normalized, input, body)
+
 	// 交付内容以附件形式发送时追加提示
 	if input.AttachmentName != "" {
 		tip := strings.TrimSpace(settingsmessaging.ResolveOrderEmailFulfillmentAttachmentTip(tmplSetting.FulfillmentAttachmentTip, normalized))
@@ -400,9 +402,11 @@ func buildOrderStatusContent(input notificationcontract.OrderStatusEmailInput, l
 	case constants.OrderStatusDelivered, constants.OrderStatusCompleted:
 		if payload != "" {
 			body := i18n.Sprintf(normalized, "email.order_status.body_delivered", input.OrderNo, statusLabel, amount, currency, payload, siteName, siteURL)
+			body = appendAccountOrderTip(normalized, input, body)
 			return subject, appendGuestTip(normalized, input, appendFulfillmentAttachmentTip(normalized, input, body))
 		}
 		body := i18n.Sprintf(normalized, "email.order_status.body_delivered_simple", input.OrderNo, statusLabel, amount, currency, siteName, siteURL)
+		body = appendAccountOrderTip(normalized, input, body)
 		return subject, appendGuestTip(normalized, input, appendFulfillmentAttachmentTip(normalized, input, body))
 	case constants.OrderStatusPaid:
 		body := i18n.Sprintf(normalized, "email.order_status.body_paid", input.OrderNo, statusLabel, amount, currency, siteName, siteURL)
@@ -417,6 +421,14 @@ func buildOrderStatusContent(input notificationcontract.OrderStatusEmailInput, l
 		body := i18n.Sprintf(normalized, "email.order_status.body", input.OrderNo, statusLabel, amount, currency, siteName, siteURL)
 		return subject, appendGuestTip(normalized, input, appendFulfillmentAttachmentTip(normalized, input, body))
 	}
+}
+
+// appendAccountOrderTip 告诉买家去订单页查看成品号凭据；自定义模板无法关闭这段提示，否则买家找不到交付内容。
+func appendAccountOrderTip(locale string, input notificationcontract.OrderStatusEmailInput, body string) string {
+	if input.AccountOrderURL == "" {
+		return body
+	}
+	return strings.TrimRight(body, "\n") + "\n\n" + i18n.Sprintf(locale, "email.order_status.account_tip", input.AccountOrderURL)
 }
 
 func appendFulfillmentAttachmentTip(locale string, input notificationcontract.OrderStatusEmailInput, body string) string {
