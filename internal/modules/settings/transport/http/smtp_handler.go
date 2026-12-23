@@ -68,6 +68,8 @@ func (h *SMTPHandler) UpdateSMTP(c *gin.Context) {
 		switch {
 		case errors.Is(err, settingsmessaging.ErrSMTPConfigInvalid):
 			ginutil.RespondErrorWithMsg(c, response.CodeBadRequest, err.Error(), nil)
+		case errors.Is(err, settingsmessaging.ErrSMTPPasswordUnreadable):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.smtp_password_unreadable", err)
 		default:
 			ginutil.RespondError(c, response.CodeInternal, "error.settings_save_failed", err)
 		}
@@ -102,6 +104,8 @@ func (h *SMTPHandler) TestSMTP(c *gin.Context) {
 		switch {
 		case errors.Is(err, ErrSMTPTestInvalidEmail):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.email_invalid", nil)
+		case errors.Is(err, settingsmessaging.ErrSMTPPasswordUnreadable):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.smtp_password_unreadable", err)
 		case errors.Is(err, ErrSMTPTestRecipientRejected):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.email_recipient_not_found", nil)
 		case errors.Is(err, ErrSMTPTestServiceDisabled),

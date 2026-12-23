@@ -17,6 +17,7 @@ interface SMTPData {
   username: string
   password: string
   has_password: boolean
+  password_unreadable: boolean
   from: string
   from_name: string
   use_tls: boolean
@@ -193,7 +194,10 @@ defineExpose({ save, submitting, smtpTesting })
           <div class="space-y-2">
             <label class="text-xs font-medium text-muted-foreground">{{ t('admin.settings.smtp.password') }}</label>
             <Input v-model="form.password" type="password" :placeholder="t('admin.settings.smtp.passwordPlaceholder')" />
-            <p class="text-xs text-muted-foreground">
+            <p v-if="data.password_unreadable" class="text-xs text-destructive">
+              {{ t('admin.settings.smtp.passwordUnreadable') }}
+            </p>
+            <p v-else class="text-xs text-muted-foreground">
               {{ form.has_password ? t('admin.settings.smtp.passwordHintKeep') : t('admin.settings.smtp.passwordHintEmpty') }}
             </p>
           </div>

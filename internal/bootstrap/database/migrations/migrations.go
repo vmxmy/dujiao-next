@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dujiao-next/internal/constants"
+	"github.com/dujiao-next/internal/crypto"
 	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	cartdomain "github.com/dujiao-next/internal/modules/cart/domain"
 	externalidentitydomain "github.com/dujiao-next/internal/modules/identity/externalidentity/domain"
@@ -17,11 +18,13 @@ import (
 	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 	procurementdomain "github.com/dujiao-next/internal/modules/procurement/domain"
 	settingsstore "github.com/dujiao-next/internal/modules/settings/infrastructure/gormstore"
+	settingsmessaging "github.com/dujiao-next/internal/modules/settings/schema/messaging"
 	"github.com/dujiao-next/internal/platform/database/gormdb"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/dujiao-next/internal/shared/money"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -41,6 +44,31 @@ const (
 	supersededProcurementOrderForeignKeyConstraint  = "fk_procurement_orders_local_order_reference"
 	userOAuthIdentityUserProviderUniqueIndex        = "idx_user_oauth_identity_user_provider"
 )
+
+// EncryptStoredSMTPPassword 把后台保存的明文 SMTP 密码换成密文；没有明文时不改动，可重复执行。
+func EncryptStoredSMTPPassword(appSecretKey string) error {
+	return gormdb.DB.Transaction(func(tx *gorm.DB) error {
+		var records []settingsstore.SettingRecord
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("key = ?", constants.SettingKeySMTPConfig).
+			Find(&records).Error; err != nil {
+			return err
+		}
+		for _, record := range records {
+			encrypted, changed, err := settingsmessaging.EncryptStoredSMTPPassword(record.ValueJSON, crypto.DeriveKey(appSecretKey))
+			if err != nil {
+				return err
+			}
+			if !changed {
+				continue
+			}
+			if err := tx.Save(&settingsstore.SettingRecord{Key: record.Key, ValueJSON: encrypted}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
 
 type userOAuthIdentityUserProviderIndexSchema struct {
 	UserID   uint   `gorm:"uniqueIndex:idx_user_oauth_identity_user_provider"`

@@ -136,7 +136,7 @@ func (s *Service) GetSMTPSetting(defaultCfg config.EmailConfig) (settingsmessagi
 	if value == nil {
 		return fallback, nil
 	}
-	return settingsmessaging.NormalizeSMTPSetting(settingsmessaging.DecodeSMTPSetting(value, fallback)), nil
+	return settingsmessaging.NormalizeSMTPSetting(settingsmessaging.DecodeSMTPSetting(value, fallback, s.encryptionKey)), nil
 }
 
 // PatchSMTPSetting 基于补丁更新 SMTP 设置。
@@ -149,7 +149,11 @@ func (s *Service) PatchSMTPSetting(defaultCfg config.EmailConfig, patch settings
 	if err != nil {
 		return settingsmessaging.SMTPSetting{}, err
 	}
-	if _, err := s.Update(constants.SettingKeySMTPConfig, map[string]interface{}(settingsmessaging.EncodeSMTPSetting(next))); err != nil {
+	encoded, err := settingsmessaging.EncodeSMTPSetting(next, s.encryptionKey)
+	if err != nil {
+		return settingsmessaging.SMTPSetting{}, err
+	}
+	if _, err := s.Update(constants.SettingKeySMTPConfig, map[string]interface{}(encoded)); err != nil {
 		return settingsmessaging.SMTPSetting{}, err
 	}
 	return next, nil

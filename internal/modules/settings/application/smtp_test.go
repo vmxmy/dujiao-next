@@ -1,6 +1,9 @@
 package settingsapp
 
 import (
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/dujiao-next/internal/config"
@@ -77,7 +80,7 @@ func TestValidateSMTPSetting(t *testing.T) {
 
 func TestPatchSMTPSettingKeepsPasswordWhenEmpty(t *testing.T) {
 	repo := newMockSettingRepo()
-	svc := NewService(repo)
+	svc := NewService(repo).WithSecretKey("fake-secret-key")
 
 	defaultCfg := config.EmailConfig{
 		Enabled:  true,
@@ -112,8 +115,59 @@ func TestPatchSMTPSettingKeepsPasswordWhenEmpty(t *testing.T) {
 	if !ok {
 		t.Fatalf("smtp setting was not saved")
 	}
-	if saved["password"] != "default-secret" {
-		t.Fatalf("expected saved password keep old value, got %v", saved["password"])
+	if strings.Contains(fmt.Sprint(saved), "default-secret") {
+		t.Fatal("smtp password must not be stored in plaintext")
+	}
+	reloaded, err := svc.GetSMTPSetting(config.EmailConfig{})
+	if err != nil || reloaded.Password != "default-secret" || reloaded.Host != "smtp.custom.com" {
+		t.Fatalf("saved password must survive a patch of other fields, err=%v host=%q", err, reloaded.Host)
+	}
+}
+
+func TestSMTPPasswordReadsLegacyPlaintext(t *testing.T) {
+	repo := newMockSettingRepo()
+	repo.store[constants.SettingKeySMTPConfig] = jsonmap.JSON{"host": "smtp.example.test", "password": "legacy-plain"}
+	setting, err := NewService(repo).WithSecretKey("fake-secret-key").GetSMTPSetting(config.EmailConfig{})
+	if err != nil || setting.PasswordError != nil || setting.Password != "legacy-plain" {
+		t.Fatalf("legacy plaintext must stay readable before migration: %v %v", err, setting.PasswordError)
+	}
+}
+
+func TestSMTPPasswordDecryptFailureIsExplicit(t *testing.T) {
+	repo := newMockSettingRepo()
+	original := NewService(repo).WithSecretKey("fake-secret-key")
+	if _, err := original.PatchSMTPSetting(config.EmailConfig{}, settingsmessaging.SMTPSettingPatch{Password: ptrString("stored-secret")}); err != nil {
+		t.Fatal(err)
+	}
+
+	rotated := NewService(repo).WithSecretKey("another-secret-key")
+	setting, err := rotated.GetSMTPSetting(config.EmailConfig{Password: "yaml-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if setting.Password != "" || !errors.Is(setting.PasswordError, settingsmessaging.ErrSMTPPasswordUnreadable) {
+		t.Fatalf("undecryptable password must be reported instead of used, got error %v", setting.PasswordError)
+	}
+	if runtime := settingsmessaging.SMTPSettingToConfig(setting); runtime.PasswordError == nil {
+		t.Fatal("runtime config must carry the password error so sending is refused")
+	}
+
+	if _, err := rotated.PatchSMTPSetting(config.EmailConfig{}, settingsmessaging.SMTPSettingPatch{Host: ptrString("smtp.example.test")}); !errors.Is(err, settingsmessaging.ErrSMTPPasswordUnreadable) {
+		t.Fatalf("saving without a new password must not drop the stored one silently, got %v", err)
+	}
+	repaired, err := rotated.PatchSMTPSetting(config.EmailConfig{}, settingsmessaging.SMTPSettingPatch{Password: ptrString("new-secret")})
+	if err != nil || repaired.PasswordError != nil || repaired.Password != "new-secret" {
+		t.Fatalf("entering a new password must repair the setting: %v %v", err, repaired.PasswordError)
+	}
+}
+
+func TestSMTPPasswordIsNotStoredWithoutSecretKey(t *testing.T) {
+	repo := newMockSettingRepo()
+	if _, err := NewService(repo).PatchSMTPSetting(config.EmailConfig{}, settingsmessaging.SMTPSettingPatch{Password: ptrString("plain")}); err == nil {
+		t.Fatal("saving a password without an encryption key must fail")
+	}
+	if len(repo.store) != 0 {
+		t.Fatal("nothing may be stored when encryption fails")
 	}
 }
 

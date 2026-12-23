@@ -160,6 +160,8 @@ type EmailConfig struct {
 	UseTLS     bool             `mapstructure:"use_tls"`
 	UseSSL     bool             `mapstructure:"use_ssl"`
 	VerifyCode VerifyCodeConfig `mapstructure:"verify_code"`
+	// PasswordError 非空表示后台保存的密码无法解密，此时不得发送邮件。
+	PasswordError error `mapstructure:"-"`
 }
 
 // VerifyCodeConfig 邮箱验证码配置

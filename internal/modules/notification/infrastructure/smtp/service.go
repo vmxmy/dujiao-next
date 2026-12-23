@@ -235,6 +235,9 @@ func (s *Service) prepareSMTPEnvelope(toEmail, fromNameOverride string) (string,
 	if s.cfg == nil || !s.cfg.Enabled {
 		return "", "", notificationcontract.ErrEmailServiceDisabled
 	}
+	if s.cfg.PasswordError != nil {
+		return "", "", s.cfg.PasswordError
+	}
 	if s.cfg.Host == "" || s.cfg.Port == 0 || s.cfg.From == "" {
 		return "", "", notificationcontract.ErrEmailNotConfigured
 	}
