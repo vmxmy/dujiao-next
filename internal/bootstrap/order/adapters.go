@@ -520,6 +520,7 @@ func mapOrderTransportError(err error) error {
 	}{
 		{orderapp.ErrOrderNotFound, ordertransport.ErrOrderNotFound},
 		{orderapp.ErrOrderStatusInvalid, ordertransport.ErrOrderStatusInvalid},
+		{orderapp.ErrAccountAfterSaleRequired, ordertransport.ErrAccountAfterSaleRequired},
 		{orderapp.ErrOrderFetchFailed, ordertransport.ErrOrderFetchFailed},
 		{orderapp.ErrGuestOrderNotFound, ordertransport.ErrGuestOrderNotFound},
 		{orderapp.ErrOrderCancelNotAllowed, ordertransport.ErrOrderCancelNotAllowed},

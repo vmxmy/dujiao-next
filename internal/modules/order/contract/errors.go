@@ -5,6 +5,9 @@ import "errors"
 // ErrGuestAccessLocked 表示查单密码连续输错过多，暂时锁定。
 var ErrGuestAccessLocked = errors.New("order: guest access is temporarily locked")
 
+// ErrRefundExpired 表示订单已超过后台设置的可退款期限。
+var ErrRefundExpired = errors.New("order refund expired")
+
 // GuestAccessLockedError 携带剩余锁定秒数。不存在的订单同样会锁定，因此它不透露订单是否存在。
 type GuestAccessLockedError struct {
 	RetryAfter int

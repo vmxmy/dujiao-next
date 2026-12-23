@@ -17,6 +17,7 @@ import (
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
+	settingscontract "github.com/dujiao-next/internal/modules/settings/contract"
 	walletapp "github.com/dujiao-next/internal/modules/wallet/application"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
 )
@@ -256,19 +257,14 @@ func (s *Service) AdminManualRefund(input AdminManualRefundInput) (*orderdomain.
 	if amount.LessThanOrEqual(decimal.Zero) {
 		return nil, nil, walletcontract.ErrInvalidAmount
 	}
-	recordRemark := strings.TrimSpace(input.Remark)
 	var createdRecord *orderdomain.OrderRefundRecord
 	if s == nil || s.orderStore == nil {
 		return nil, nil, ErrOrderFetchFailed
 	}
 
-	cfg := settingsapp.DefaultOrderRefundConfig()
-	if s.settingService != nil {
-		cfgLoaded, cfgErr := s.settingService.GetOrderRefundConfig()
-		if cfgErr != nil {
-			return nil, nil, cfgErr
-		}
-		cfg = cfgLoaded
+	cfg, err := s.refundConfig()
+	if err != nil {
+		return nil, nil, err
 	}
 	initialOrder, err := s.orderStore.GetByID(input.OrderID)
 	if err != nil {
@@ -286,111 +282,26 @@ func (s *Service) AdminManualRefund(input AdminManualRefundInput) (*orderdomain.
 	}
 
 	if err := s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
-		orders := tx.Orders()
-		locked, err := orders.GetByIDForUpdate(input.OrderID)
+		locked, err := tx.Orders().GetByIDForUpdate(input.OrderID)
 		if err != nil {
 			return err
 		}
 		if locked == nil {
 			return ErrOrderNotFound
 		}
-		order := *locked
-		if order.PaidAt == nil {
-			return ErrOrderStatusInvalid
-		}
-		if settingsapp.IsOrderRefundWindowExpired(order.CreatedAt, order.PaidAt, cfg.MaxRefundDays, time.Now()) {
-			return ErrOrderRefundExpired
-		}
-		if order.TotalAmount.Decimal.LessThanOrEqual(decimal.Zero) {
-			return ErrOrderStatusInvalid
-		}
-		refundedBefore := order.RefundedAmount.Decimal.Round(2)
-		refundable := order.TotalAmount.Decimal.Sub(refundedBefore).Round(2)
-		if amount.GreaterThan(refundable) {
-			return walletcontract.ErrRefundExceeded
-		}
-		now := time.Now()
-		if err := reserveParentRefund(orders, &order, amount, now); err != nil {
+		if err := orderapp.EnsureNoDeliveredAccounts(tx, locked.ID); err != nil {
 			return err
 		}
-
-		newRefunded := refundedBefore.Add(amount).Round(2)
-		updates := map[string]interface{}{
-			"refunded_amount": money.FromDecimal(newRefunded),
-			"updated_at":      now,
-		}
-		markRefunded := newRefunded.GreaterThanOrEqual(order.TotalAmount.Decimal.Round(2))
-		if markRefunded {
-			updates["status"] = constants.OrderStatusRefunded
-		} else {
-			updates["status"] = constants.OrderStatusPartiallyRefunded
-		}
-		if err := orders.UpdateFields(order.ID, updates); err != nil {
-			return ErrOrderUpdateFailed
-		}
-		if order.ParentID == nil {
-			targetStatus := constants.OrderStatusPartiallyRefunded
-			if markRefunded {
-				targetStatus = constants.OrderStatusRefunded
+		createdRecord, err = s.refundManuallyInTx(tx, *locked, amount, input.Remark, cfg, func(orders ordercontract.Store, order *orderdomain.Order) (money.Amount, error) {
+			if !input.PaymentFeeRefunded {
+				return money.FromDecimal(decimal.Zero), nil
 			}
-			if err := applyParentRefundChildStatusUpdates(orders, order.ID, targetStatus, now); err != nil {
-				return ErrOrderUpdateFailed
+			if paymentFeeRefundRootOrderID(order) != feeSnapshot.rootOrderID {
+				return money.Amount{}, ErrOrderFetchFailed
 			}
-		}
-		if order.ParentID != nil {
-			if _, err := orderapp.SyncParentStatus(orders, *order.ParentID, now); err != nil {
-				return ErrOrderUpdateFailed
-			}
-		}
-		if markRefunded {
-			if err := orderapp.ReleaseRefundedAccounts(tx, order.ID, now); err != nil {
-				return err
-			}
-		}
-		feeRefundedAmount := money.FromDecimal(decimal.Zero)
-		if input.PaymentFeeRefunded {
-			if paymentFeeRefundRootOrderID(&order) != feeSnapshot.rootOrderID {
-				return ErrOrderFetchFailed
-			}
-			feeRefundedAmount, err = resolvePaymentFeeRefundAmount(orders, feeSnapshot, amount, 0)
-			if err != nil {
-				return err
-			}
-		}
-		record, err := s.createRefundRecordTx(
-			orders,
-			&order,
-			constants.OrderRefundTypeManual,
-			amount,
-			recordRemark,
-			input.PaymentFeeRefunded,
-			feeRefundedAmount,
-			now,
-		)
-		if err != nil {
-			return err
-		}
-		createdRecord = record
-		if s.affiliateRefund != nil && order.UserID > 0 {
-			if err := s.affiliateRefund.HandleOrderRefunded(
-				tx.Affiliates(),
-				&order,
-				amount,
-				refundedBefore,
-				"order_refunded_manual",
-			); err != nil {
-				return err
-			}
-		}
-		if s.resellerAccounting != nil {
-			if err := s.resellerAccounting.HandleRefundDeduct(tx.ResellerAccounting(), &order, record, refundedBefore); err != nil {
-				return err
-			}
-		}
-		if err := orders.ApplyOrderRefund(order.UserID, amount); err != nil {
-			return err
-		}
-		return nil
+			return resolvePaymentFeeRefundAmount(orders, feeSnapshot, amount, 0)
+		}, input.PaymentFeeRefunded)
+		return err
 	}); err != nil {
 		return nil, nil, err
 	}
@@ -403,6 +314,111 @@ func (s *Service) AdminManualRefund(input AdminManualRefundInput) (*orderdomain.
 		return nil, nil, ErrOrderNotFound
 	}
 	return order, createdRecord, nil
+}
+
+// refundManuallyInTx 在调用方事务内登记一次线下退款；order 必须已在该事务内锁定。
+// feeAmount 在主体检查通过、写退款记录之前计算随本次退款退回的手续费。
+func (s *Service) refundManuallyInTx(
+	tx ordercontract.Transaction, order orderdomain.Order, amount decimal.Decimal, remark string, cfg settingscontract.OrderRefundConfig,
+	feeAmount func(orders ordercontract.Store, order *orderdomain.Order) (money.Amount, error), paymentFeeRefunded bool,
+) (*orderdomain.OrderRefundRecord, error) {
+	orders := tx.Orders()
+	if order.PaidAt == nil {
+		return nil, ErrOrderStatusInvalid
+	}
+	if settingsapp.IsOrderRefundWindowExpired(order.CreatedAt, order.PaidAt, cfg.MaxRefundDays, time.Now()) {
+		return nil, ErrOrderRefundExpired
+	}
+	if order.TotalAmount.Decimal.LessThanOrEqual(decimal.Zero) {
+		return nil, ErrOrderStatusInvalid
+	}
+	refundedBefore := order.RefundedAmount.Decimal.Round(2)
+	refundable := order.TotalAmount.Decimal.Sub(refundedBefore).Round(2)
+	if amount.GreaterThan(refundable) {
+		return nil, walletcontract.ErrRefundExceeded
+	}
+	now := time.Now()
+	if err := reserveParentRefund(orders, &order, amount, now); err != nil {
+		return nil, err
+	}
+
+	newRefunded := refundedBefore.Add(amount).Round(2)
+	updates := map[string]interface{}{
+		"refunded_amount": money.FromDecimal(newRefunded),
+		"updated_at":      now,
+	}
+	markRefunded := newRefunded.GreaterThanOrEqual(order.TotalAmount.Decimal.Round(2))
+	if markRefunded {
+		updates["status"] = constants.OrderStatusRefunded
+	} else {
+		updates["status"] = constants.OrderStatusPartiallyRefunded
+	}
+	if err := orders.UpdateFields(order.ID, updates); err != nil {
+		return nil, ErrOrderUpdateFailed
+	}
+	if order.ParentID == nil {
+		targetStatus := constants.OrderStatusPartiallyRefunded
+		if markRefunded {
+			targetStatus = constants.OrderStatusRefunded
+		}
+		if err := applyParentRefundChildStatusUpdates(orders, order.ID, targetStatus, now); err != nil {
+			return nil, ErrOrderUpdateFailed
+		}
+	}
+	if order.ParentID != nil {
+		if _, err := orderapp.SyncParentStatus(orders, *order.ParentID, now); err != nil {
+			return nil, ErrOrderUpdateFailed
+		}
+	}
+	if markRefunded {
+		if err := orderapp.ReleaseRefundedAccounts(tx, order.ID, now); err != nil {
+			return nil, err
+		}
+	}
+	feeRefundedAmount, err := feeAmount(orders, &order)
+	if err != nil {
+		return nil, err
+	}
+	record, err := s.createRefundRecordTx(
+		orders,
+		&order,
+		constants.OrderRefundTypeManual,
+		amount,
+		strings.TrimSpace(remark),
+		paymentFeeRefunded,
+		feeRefundedAmount,
+		now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if s.affiliateRefund != nil && order.UserID > 0 {
+		if err := s.affiliateRefund.HandleOrderRefunded(
+			tx.Affiliates(),
+			&order,
+			amount,
+			refundedBefore,
+			"order_refunded_manual",
+		); err != nil {
+			return nil, err
+		}
+	}
+	if s.resellerAccounting != nil {
+		if err := s.resellerAccounting.HandleRefundDeduct(tx.ResellerAccounting(), &order, record, refundedBefore); err != nil {
+			return nil, err
+		}
+	}
+	if err := orders.ApplyOrderRefund(order.UserID, amount); err != nil {
+		return nil, err
+	}
+	return record, nil
+}
+
+func (s *Service) refundConfig() (settingscontract.OrderRefundConfig, error) {
+	if s.settingService == nil {
+		return settingsapp.DefaultOrderRefundConfig(), nil
+	}
+	return s.settingService.GetOrderRefundConfig()
 }
 
 // ListAdminRefundRecords 管理端退款记录列表

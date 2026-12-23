@@ -81,7 +81,7 @@ type Transaction interface {
 	Products() productcontract.Repository
 	ProductSKUs() productcontract.SKURepository
 	CardSecrets() cardsecretcontract.Repository
-	AccountItems() supplycontract.OrderItemStore
+	AccountItems() supplycontract.Store
 	Coupons() couponcontract.Repository
 	CouponUsages() couponcontract.UsageRepository
 	Fulfillments() fulfillmentcontract.Store

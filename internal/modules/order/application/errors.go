@@ -5,6 +5,7 @@ import (
 
 	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
+	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 )
 
@@ -25,7 +26,7 @@ var (
 	ErrProductSKUInvalid          = productcontract.ErrProductSKUInvalid
 	ErrFulfillmentInvalid         = productcontract.ErrFulfillmentInvalid
 	ErrOrderStatusInvalid         = errors.New("order status invalid")
-	ErrOrderRefundExpired         = errors.New("order refund expired")
+	ErrOrderRefundExpired         = ordercontract.ErrRefundExpired
 	ErrOrderCancelNotAllowed      = errors.New("order cancel not allowed")
 	ErrOrderUpdateFailed          = errors.New("order update failed")
 	ErrGuestOrderNotFound         = errors.New("guest order not found")
@@ -33,6 +34,8 @@ var (
 	ErrGuestPasswordRequired      = errors.New("guest password required")
 	ErrGuestPasswordTooShort      = errors.New("guest password too short")
 	ErrRefundRecordCreateFailed   = errors.New("refund record create failed")
+	// ErrAccountAfterSaleRequired 表示订单含已交付的成品号，只能在成品号售后中逐号退款。
+	ErrAccountAfterSaleRequired   = errors.New("delivered accounts must be refunded through after-sale")
 	ErrCardSecretInsufficient     = errors.New("card secret insufficient")
 	ErrManualStockInsufficient    = errors.New("manual stock insufficient")
 	ErrQueueUnavailable           = errors.New("queue unavailable")
