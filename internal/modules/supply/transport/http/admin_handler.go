@@ -37,10 +37,12 @@ type AdminService interface {
 	RejectItem(id, adminID uint, revision int, reason string) error
 	DelistItem(id, adminID uint, reason string) (supplycontract.DelistResult, error)
 	PublishItem(id uint) error
+	MarkItemViolation(id uint, input supplyapp.ViolationInput) (supplyapp.ViolationResult, error)
+	MarkBatchViolation(id uint, input supplyapp.ViolationInput) (supplyapp.ViolationResult, error)
 	DismissDelistRequest(id uint, reason string) error
 	RevealCredentials(input supplyapp.RevealInput) (map[string]string, error)
 	UploadProof(supplierID uint, content []byte) (uint, error)
-	AdminProof(id uint) (*supplyapp.ProofContent, error)
+	AdminProof(id uint) (*supplycontract.ProofContent, error)
 	ListAccessLogs(filter supplycontract.AccessLogFilter) ([]supplydomain.CredentialAccessLog, int64, error)
 }
 
@@ -265,6 +267,32 @@ func (h *AdminHandler) RejectItem(c *gin.Context) {
 
 func (h *AdminHandler) DelistItem(c *gin.Context) {
 	h.delistMany(c, h.service.DelistItem)
+}
+
+func (h *AdminHandler) MarkItemViolation(c *gin.Context) {
+	h.markViolation(c, h.service.MarkItemViolation)
+}
+
+func (h *AdminHandler) MarkBatchViolation(c *gin.Context) {
+	h.markViolation(c, h.service.MarkBatchViolation)
+}
+
+func (h *AdminHandler) markViolation(c *gin.Context, mark func(id uint, input supplyapp.ViolationInput) (supplyapp.ViolationResult, error)) {
+	adminID, id, ok := adminAndID(c)
+	if !ok {
+		return
+	}
+	var input supplyapp.ViolationInput
+	if !bindJSON(c, &input) {
+		return
+	}
+	input.AdminID = adminID
+	result, err := mark(id, input)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	response.Success(c, result)
 }
 
 type publishFailure struct {

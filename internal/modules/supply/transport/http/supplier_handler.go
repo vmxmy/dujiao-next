@@ -27,7 +27,7 @@ type SupplierService interface {
 	WithdrawItem(supplierID, id uint) error
 	RequestDelist(supplierID, id uint, reason string) error
 	UploadProof(supplierID uint, content []byte) (uint, error)
-	SupplierProof(supplierID, id uint) (*supplyapp.ProofContent, error)
+	SupplierProof(supplierID, id uint) (*supplycontract.ProofContent, error)
 }
 
 // SupplierHandler 处理供应商控制台请求。

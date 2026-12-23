@@ -1,6 +1,9 @@
 package application
 
 import (
+	"slices"
+
+	"github.com/dujiao-next/internal/modules/supply/application/settlement"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
 )
@@ -215,6 +218,95 @@ func (s *Service) DelistBatch(batchID, adminID uint, rawReason string) (supplyco
 	return s.delistLocked(batch.SupplierID, supplycontract.DelistScope{BatchID: batchID}, adminID, reason)
 }
 
+// MarkItemViolation 把一个成品号标记为盗号、盗刷或虚假凭证。
+func (s *Service) MarkItemViolation(id uint, input ViolationInput) (ViolationResult, error) {
+	item, err := s.itemByID(id)
+	if err != nil {
+		return ViolationResult{}, err
+	}
+	return s.markViolation(item.SupplierID, supplycontract.DelistScope{ItemID: id}, input)
+}
+
+// MarkBatchViolation 标记一个批次内全部还没有标记过的成品号。
+func (s *Service) MarkBatchViolation(id uint, input ViolationInput) (ViolationResult, error) {
+	batch, err := s.store.BatchByID(id)
+	if err != nil {
+		return ViolationResult{}, err
+	}
+	if batch == nil {
+		return ViolationResult{}, supplycontract.ErrBatchNotFound
+	}
+	return s.markViolation(batch.SupplierID, supplycontract.DelistScope{BatchID: id}, input)
+}
+
+// markViolation 在一个事务内登记违规、下架未售的号，并收回已生成的应结：未付的作废，已付的记为欠款。
+func (s *Service) markViolation(supplierID uint, scope supplycontract.DelistScope, input ViolationInput) (ViolationResult, error) {
+	if !slices.Contains(supplydomain.ViolationKinds(), input.Kind) {
+		return ViolationResult{}, supplycontract.ErrViolationKindInvalid
+	}
+	reason, err := requireReason(input.Reason)
+	if err != nil {
+		return ViolationResult{}, err
+	}
+	basis, err := requireReason(input.Basis)
+	if err != nil {
+		return ViolationResult{}, err
+	}
+	now := s.now()
+	var result ViolationResult
+	err = s.store.WithinTransaction(func(tx supplycontract.Store) error {
+		if err := tx.LockSupplier(supplierID); err != nil {
+			return err
+		}
+		items, err := tx.ItemsInScope(scope)
+		if err != nil {
+			return err
+		}
+		marked := make([]uint, 0, len(items))
+		for _, item := range items {
+			created, err := tx.CreateViolation(&supplydomain.Violation{
+				ItemID: item.ID, SupplierID: supplierID, Kind: input.Kind, Reason: reason, Basis: basis, AdminID: input.AdminID, CreatedAt: now,
+			})
+			if err != nil {
+				return err
+			}
+			if created {
+				marked = append(marked, item.ID)
+			}
+		}
+		if len(marked) == 0 {
+			return supplycontract.ErrViolationExists
+		}
+		result = ViolationResult{Marked: len(marked)}
+		if result.DelistResult, err = delist(tx, scope, supplycontract.Delisting{AdminID: input.AdminID, Reason: reason, At: now}); err != nil {
+			return err
+		}
+		deliveries, err := tx.DeliveriesByItemIDs(marked)
+		if err != nil {
+			return err
+		}
+		for _, delivery := range deliveries {
+			kind, err := settlement.Withdraw(tx, delivery.ID, settlement.Withdrawal{
+				Cause: supplydomain.CauseViolation, Reason: reason, AdminID: input.AdminID, At: now,
+			})
+			if err != nil {
+				return err
+			}
+			switch kind {
+			case supplydomain.EntryVoid:
+				result.Voided++
+			case supplydomain.EntryDebt:
+				result.Owed++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return ViolationResult{}, err
+	}
+	return result, nil
+}
+
 // RevealCredentials 先写查看记录再解密，记录写不进去就不给原文。
 func (s *Service) RevealCredentials(input RevealInput) (map[string]string, error) {
 	reason, err := requireReason(input.Reason)
@@ -254,11 +346,28 @@ func (s *Service) adminItemViews(items []supplydomain.Item) ([]AdminItemView, er
 	if err != nil {
 		return nil, err
 	}
+	itemIDs := make([]uint, 0, len(items))
+	for _, item := range items {
+		itemIDs = append(itemIDs, item.ID)
+	}
+	violations, err := s.store.ViolationsByItemIDs(itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	violationByItem := make(map[uint]*supplydomain.Violation, len(violations))
+	for i := range violations {
+		violationByItem[violations[i].ItemID] = &violations[i]
+	}
+	deliveries, err := s.deliveriesByItem(items)
+	if err != nil {
+		return nil, err
+	}
 	adminViews := make([]AdminItemView, 0, len(items))
 	for i, item := range items {
 		supplier := suppliers[item.SupplierID]
 		adminViews = append(adminViews, AdminItemView{
 			ItemView: views[i], SupplierID: item.SupplierID, SupplierName: supplier.Name, IsSelf: supplier.IsSelf(),
+			RefundKind: deliveries[item.ID].RefundKind, Violation: violationByItem[item.ID],
 			ReviewedBy: item.ReviewedBy, ReviewedAt: item.ReviewedAt, DelistedBy: item.DelistedBy, DelistedAt: item.DelistedAt,
 		})
 	}

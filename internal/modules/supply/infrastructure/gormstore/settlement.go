@@ -24,6 +24,10 @@ func (s *Store) ViolationsByItemIDs(itemIDs []uint) ([]supplydomain.Violation, e
 	return rows, err
 }
 
+func (s *Store) ItemsByIDs(ids []uint) ([]supplydomain.Item, error) {
+	return findByIDs[supplydomain.Item](s.db.Omit("credential_cipher"), ids)
+}
+
 func (s *Store) ItemsInScope(scope supplycontract.DelistScope) ([]supplydomain.Item, error) {
 	query, err := scoped(s.db.Omit("credential_cipher"), scope)
 	if err != nil {
@@ -169,6 +173,15 @@ func (s *Store) PaymentByID(id uint) (*supplydomain.Payment, error) {
 
 func (s *Store) ReversalOf(paymentID uint) (*supplydomain.Payment, error) {
 	return first[supplydomain.Payment](s.db.Where("reverses_id = ?", paymentID))
+}
+
+func (s *Store) ReversedPaymentIDs(ids []uint) ([]uint, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var reversed []uint
+	err := s.db.Model(&supplydomain.Payment{}).Where("reverses_id IN ?", ids).Pluck("reverses_id", &reversed).Error
+	return reversed, err
 }
 
 func (s *Store) ListPayments(filter supplycontract.LedgerFilter) ([]supplydomain.Payment, int64, error) {

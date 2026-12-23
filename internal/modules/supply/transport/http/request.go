@@ -192,7 +192,7 @@ func uploadProof(c *gin.Context, upload func(content []byte) (uint, error)) {
 }
 
 // respondProof 直接输出文件；失败时用真实 HTTP 状态码，前端按二进制读取时才能识别。
-func respondProof(c *gin.Context, proof *supplyapp.ProofContent, err error) {
+func respondProof(c *gin.Context, proof *supplycontract.ProofContent, err error) {
 	if err != nil {
 		code, key := resolveError(err)
 		ginutil.RequestLog(c).Errorw("supply_payment_proof_failed", "error", err)

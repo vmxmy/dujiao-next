@@ -6,6 +6,7 @@ import (
 	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/dujiao-next/internal/shared/money"
 
+	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
 )
 
@@ -91,6 +92,22 @@ type ApproveInput struct {
 	HandoverChecks []string `json:"handover_checks"`
 }
 
+// ViolationInput 标记违规。Reason 供应商可见，Basis 只给后台看。
+type ViolationInput struct {
+	Kind    string `json:"kind"`
+	Reason  string `json:"reason"`
+	Basis   string `json:"basis"`
+	AdminID uint   `json:"-"`
+}
+
+// ViolationResult 汇总一次违规标记的影响。
+type ViolationResult struct {
+	Marked int `json:"marked"`
+	supplycontract.DelistResult
+	Voided int `json:"voided"`
+	Owed   int `json:"owed"`
+}
+
 // RevealInput 描述谁为什么要查看凭据原文。
 type RevealInput struct {
 	ItemID        uint
@@ -159,8 +176,10 @@ type ItemView struct {
 	DelistRequestReason string            `json:"delist_request_reason"`
 	DelistDismissReason string            `json:"delist_dismiss_reason"`
 	PurgedAt            *time.Time        `json:"purged_at"`
-	CreatedAt           time.Time         `json:"created_at"`
-	UpdatedAt           time.Time         `json:"updated_at"`
+	// DeliveryStatus 是已售出的号的售后结果；客情退款不影响供应商，仍为有效。
+	DeliveryStatus string    `json:"delivery_status"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 	ProductLabel
 }
 
@@ -179,6 +198,9 @@ type AdminItemView struct {
 	ReviewedAt   *time.Time `json:"reviewed_at"`
 	DelistedBy   *uint      `json:"delisted_by"`
 	DelistedAt   *time.Time `json:"delisted_at"`
+	// RefundKind 区分质保退款与客情退款，只给后台看。
+	RefundKind string                  `json:"refund_kind"`
+	Violation  *supplydomain.Violation `json:"violation"`
 }
 
 // HistoryEntry 是同一主邮箱过去一次驳回、撤回或下架的记录。

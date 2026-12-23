@@ -4,7 +4,27 @@ import (
 	"time"
 
 	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
+	"github.com/dujiao-next/internal/shared/jsonmap"
 )
+
+// ProofContent 是解密后的付款凭证或售后截图。
+type ProofContent struct {
+	ContentType string
+	Content     []byte
+}
+
+// ItemSummary 是售后与结算页面引用一个成品号时显示的内容，只含打码信息。
+type ItemSummary struct {
+	ItemID        uint              `json:"item_id"`
+	SupplierID    uint              `json:"supplier_id"`
+	SupplierName  string            `json:"supplier_name"`
+	AccountType   map[string]string `json:"account_type"`
+	LoginAccount  string            `json:"login_account"`
+	ProductID     uint              `json:"-"`
+	SKUID         uint              `json:"-"`
+	ProductTitle  jsonmap.JSON      `json:"product_title"`
+	SKUSpecValues jsonmap.JSON      `json:"sku_spec_values"`
+}
 
 // AfterSaleFilter 是后台售后列表的查询条件。
 type AfterSaleFilter struct {
@@ -63,6 +83,7 @@ type SettlementStore interface {
 	// CreateViolation 在该号已有违规记录时返回 false。
 	CreateViolation(row *supplydomain.Violation) (bool, error)
 	ViolationsByItemIDs(itemIDs []uint) ([]supplydomain.Violation, error)
+	ItemsByIDs(ids []uint) ([]supplydomain.Item, error)
 	ItemsInScope(scope DelistScope) ([]supplydomain.Item, error)
 
 	// SuppliersWithAccruals 返回有应结待生成的供应商。
@@ -86,6 +107,8 @@ type SettlementStore interface {
 	CreatePaymentItems(rows []supplydomain.PaymentItem) error
 	PaymentByID(id uint) (*supplydomain.Payment, error)
 	ReversalOf(paymentID uint) (*supplydomain.Payment, error)
+	// ReversedPaymentIDs 返回 ids 中已被冲正的付款。
+	ReversedPaymentIDs(ids []uint) ([]uint, error)
 	ListPayments(filter LedgerFilter) ([]supplydomain.Payment, int64, error)
 	PaymentItemsByPaymentIDs(ids []uint) ([]supplydomain.PaymentItem, error)
 }
