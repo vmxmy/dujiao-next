@@ -217,6 +217,14 @@ func TestApprovalDoesNotCreateSellableStock(t *testing.T) {
 		require.Equal(t, 400, f.call(t, supplier.token, http.MethodPost, itemPath("/supplier", item, "/withdraw"), nil).StatusCode)
 		require.Equal(t, 0, f.call(t, supplier.token, http.MethodPost, itemPath("/supplier", item, "/delist-request"), map[string]any{"reason": "自用"}).StatusCode)
 		require.Len(t, f.call(t, admin, http.MethodGet, "/admin/supply/items?delist_requested=true", nil).list(t), 1)
+
+		// 驳回申请后保持已通过；受理下架后关闭。
+		require.Equal(t, 0, f.call(t, admin, http.MethodPost, itemPath("/admin/supply", item, "/dismiss-delist-request"), map[string]any{"reason": "已排期上架"}).StatusCode)
+		current = f.call(t, supplier.token, http.MethodGet, itemPath("/supplier", item, ""), nil).ok(t)
+		require.Equal(t, "approved", current["status"])
+		require.Equal(t, "已排期上架", current["delist_dismiss_reason"])
+		require.Equal(t, 0, f.call(t, admin, http.MethodPost, itemPath("/admin/supply", item, "/delist"), map[string]any{"reason": "下架"}).StatusCode)
+		require.Equal(t, "delisted", f.call(t, supplier.token, http.MethodGet, itemPath("/supplier", item, ""), nil).ok(t)["status"])
 	})
 }
 
@@ -305,6 +313,35 @@ func TestDisablingSupplierDelistsUnsoldItems(t *testing.T) {
 		require.Len(t, f.call(t, admin, http.MethodGet, "/admin/supply/items?status=pending", nil).list(t), 1)
 		// 上架前下架的号释放占用，可以由别人重新提交。
 		f.submitted(t, beta, "acct1")
+	})
+}
+
+func TestSelfOperatedEntryAndBatchDelist(t *testing.T) {
+	forEachDatabase(t, func(t *testing.T, f *fixture) {
+		admin := f.superAdmin(t, "admin")
+		external := f.submitted(t, f.supplier(t, admin, "alpha"), "external")
+		// 代录入口只对自营有效，不能借它改动或撤回外部供应商的号。
+		require.Equal(t, 404, f.call(t, admin, http.MethodPut, itemPath("/admin/supply", external, ""), map[string]any{"revision": 1, "supply_price": "1"}).StatusCode)
+		require.Equal(t, 404, f.call(t, admin, http.MethodPost, itemPath("/admin/supply", external, "/withdraw"), nil).StatusCode)
+
+		body := f.submitBody(f.proof(t, admin, "/admin/supply"), credentials("own1"))
+		second := f.submitBody(f.proof(t, admin, "/admin/supply"), credentials("own2"))
+		body["items"] = append(body["items"].([]map[string]any), second["items"].([]map[string]any)...)
+		body["items"].([]map[string]any)[0]["supply_price"] = "0"
+		batchID, rowErrors := f.call(t, admin, http.MethodPost, "/admin/supply/batches", body).submitted(t)
+		require.Empty(t, rowErrors)
+		batchItems := fmt.Sprintf("/admin/supply/items?batch_id=%d", batchID)
+		items := f.call(t, admin, http.MethodGet, batchItems, nil).list(t)
+		require.Len(t, items, 2)
+		require.Equal(t, true, items[0]["is_self"])
+		require.Equal(t, 0, f.call(t, admin, http.MethodPost, itemPath("/admin/supply", items[0], "/approve"), approval(items[0])).StatusCode)
+
+		delist := fmt.Sprintf("/admin/supply/batches/%d/delist", batchID)
+		require.Equal(t, 400, f.call(t, admin, http.MethodPost, delist, map[string]any{"reason": ""}).StatusCode)
+		require.EqualValues(t, 2, f.call(t, admin, http.MethodPost, delist, map[string]any{"reason": "来源存疑"}).ok(t)["delisted"])
+		require.Len(t, f.call(t, admin, http.MethodGet, batchItems+"&status=delisted", nil).list(t), 2)
+		require.Len(t, f.call(t, admin, http.MethodGet, "/admin/supply/items?status=pending", nil).list(t), 1)
+		require.EqualValues(t, 2, f.count(t, "account_claims"))
 	})
 }
 
