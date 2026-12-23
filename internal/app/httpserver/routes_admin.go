@@ -201,6 +201,8 @@ func registerAdminRoutes(
 
 	// 供应商、成品号录入与审核
 	supplytransport.RegisterAdminRoutes(authorized, supplytransport.NewAdminHandler(c.SupplyService))
+	supplytransport.RegisterAfterSaleRoutes(authorized, supplytransport.NewAfterSaleHandler(c.AccountAfterSaleService))
+	supplytransport.RegisterSettlementRoutes(authorized, supplytransport.NewSettlementHandler(c.SupplySettlementService))
 
 	// 商品映射管理
 	mappinghttp.RegisterAdminRoutes(authorized, adminCatalogProductMappingHandler)

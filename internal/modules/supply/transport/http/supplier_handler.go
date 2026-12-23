@@ -32,14 +32,15 @@ type SupplierService interface {
 
 // SupplierHandler 处理供应商控制台请求。
 type SupplierHandler struct {
-	service SupplierService
+	service     SupplierService
+	settlements SettlementService
 }
 
-func NewSupplierHandler(service SupplierService) *SupplierHandler {
-	if service == nil {
-		panic("supply supplier handler: service is nil")
+func NewSupplierHandler(service SupplierService, settlements SettlementService) *SupplierHandler {
+	if service == nil || settlements == nil {
+		panic("supply supplier handler: required dependency is nil")
 	}
-	return &SupplierHandler{service: service}
+	return &SupplierHandler{service: service, settlements: settlements}
 }
 
 // supplier 用登录用户换取供应商身份，是本控制台唯一的身份来源。

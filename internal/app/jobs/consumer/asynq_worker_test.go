@@ -451,3 +451,29 @@ type staticBrand mailbrand.Brand
 func (b staticBrand) ResolveEmailBrand(context.Context, mailbrand.Scope) (mailbrand.Brand, error) {
 	return mailbrand.Brand(b), nil
 }
+
+// 同一订单里还有普通卡密时，换号邮件也不能带出任何交付内容。
+func TestAccountReplacedEmailCarriesOnlyTheOrderLink(t *testing.T) {
+	order := &orderdomain.Order{
+		ID: 1, OrderNo: "DJ-ACCOUNT-2", GuestEmail: "buyer@example.com", Currency: "CNY",
+		Children: []orderdomain.Order{{ID: 2, OrderNo: "DJ-ACCOUNT-2-1", Fulfillment: &fulfillmentdomain.Fulfillment{Payload: "PLAIN-CARD-SECRET"}}},
+	}
+	task, err := queue.NewOrderStatusEmailTask(queue.OrderStatusEmailPayload{OrderID: order.ID, Status: constants.OrderEmailAccountReplaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := &orderStatusEmailSenderStub{}
+	worker := &Consumer{
+		Container:   &container.Container{EmailBrandResolver: staticBrand{SiteURL: "https://shop.example.com"}},
+		orderReader: orderStatusEmailWorkerOrderRepoStub{order: order}, emailSender: sender,
+	}
+	if err := worker.handleOrderStatusEmail(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	if sender.input.AccountOrderURL != "https://shop.example.com/guest/orders/DJ-ACCOUNT-2" {
+		t.Fatalf("order link = %q", sender.input.AccountOrderURL)
+	}
+	if sender.input.FulfillmentInfo != "" || sender.input.AttachmentContent != "" {
+		t.Fatalf("email must not carry delivered content: %+v", sender.input)
+	}
+}

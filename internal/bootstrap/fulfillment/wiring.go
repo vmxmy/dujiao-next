@@ -8,6 +8,7 @@ import (
 	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
 	orderapp "github.com/dujiao-next/internal/modules/order/application"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
+	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 
 	fulfillmenttransport "github.com/dujiao-next/internal/modules/fulfillment/transport/http"
 )
@@ -24,6 +25,15 @@ func (a fulfillmentManualCreatorAdapter) CreateManual(input fulfillmenttransport
 		DeliveryData: input.DeliveryData,
 	})
 	return res, mapFulfillmentTransportError(err)
+}
+
+type fulfillmentRedelivererAdapter struct {
+	svc *fulfillmentapp.Service
+}
+
+func (a fulfillmentRedelivererAdapter) RedeliverAccounts(orderID, adminID uint, reason string) error {
+	_, err := a.svc.RedeliverAccounts(orderID, supplycontract.Redelivery{AdminID: adminID, Reason: reason})
+	return mapFulfillmentTransportError(err)
 }
 
 type fulfillmentAdminOrderAdapter struct {
@@ -47,6 +57,9 @@ func mapFulfillmentTransportError(err error) error {
 		{fulfillmentapp.ErrFulfillmentInvalid, fulfillmenttransport.ErrFulfillmentInvalid},
 		{fulfillmentapp.ErrOrderStatusInvalid, fulfillmenttransport.ErrOrderStatusInvalid},
 		{fulfillmentapp.ErrOrderNotFound, fulfillmenttransport.ErrOrderNotFound},
+		{fulfillmentapp.ErrReservedAccountsLost, fulfillmenttransport.ErrReservedAccountsLost},
+		{fulfillmentapp.ErrCredentialsUnavailable, fulfillmenttransport.ErrCredentialsUnavailable},
+		{supplycontract.ErrReasonRequired, fulfillmenttransport.ErrReasonRequired},
 	} {
 		if errors.Is(err, mapping.source) {
 			return fmt.Errorf("%w: %v", mapping.target, err)

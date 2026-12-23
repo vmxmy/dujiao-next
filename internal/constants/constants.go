@@ -13,6 +13,9 @@ const (
 	OrderStatusRefunded           = "refunded"
 )
 
+// OrderEmailAccountReplaced 是订单邮件任务的类型标记，通知买家成品号已更换；它不是订单状态。
+const OrderEmailAccountReplaced = "account_replaced"
+
 // 订单退款常量
 
 const (

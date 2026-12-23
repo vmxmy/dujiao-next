@@ -19,6 +19,11 @@ var (
 	ErrFulfillmentInvalid = errors.New("fulfillment invalid")
 	ErrOrderStatusInvalid = errors.New("order status invalid")
 	ErrOrderNotFound      = errors.New("order not found")
+	// ErrReservedAccountsLost 表示下单时占用的成品号已不在该订单名下。
+	ErrReservedAccountsLost = errors.New("reserved accounts lost")
+	// ErrCredentialsUnavailable 表示成品号凭据仍然无法读取。
+	ErrCredentialsUnavailable = errors.New("credentials unavailable")
+	ErrReasonRequired         = errors.New("reason required")
 )
 
 // CreateManualInput 创建人工交付输入。
@@ -34,6 +39,11 @@ type ManualCreator interface {
 	CreateManual(input CreateManualInput) (*fulfillmentdomain.Fulfillment, error)
 }
 
+// AccountRedeliverer 重新交付已付款但没有交付成功的成品号订单。
+type AccountRedeliverer interface {
+	RedeliverAccounts(orderID, adminID uint, reason string) error
+}
+
 // AdminOrderReader 管理端订单读取端口（下载交付用）。
 type AdminOrderReader interface {
 	GetOrderForAdmin(orderID uint) (*orderdomain.Order, error)
@@ -41,18 +51,22 @@ type AdminOrderReader interface {
 
 // AdminHandler 处理后台交付相关 HTTP 请求。
 type AdminHandler struct {
-	creator ManualCreator
-	orders  AdminOrderReader
+	creator     ManualCreator
+	redeliverer AccountRedeliverer
+	orders      AdminOrderReader
 }
 
-func NewAdminHandler(creator ManualCreator, orders AdminOrderReader) *AdminHandler {
+func NewAdminHandler(creator ManualCreator, redeliverer AccountRedeliverer, orders AdminOrderReader) *AdminHandler {
 	if creator == nil {
 		panic("fulfillment admin handler: creator is nil")
 	}
 	if orders == nil {
 		panic("fulfillment admin handler: orders is nil")
 	}
-	return &AdminHandler{creator: creator, orders: orders}
+	if redeliverer == nil {
+		panic("fulfillment admin handler: redeliverer is nil")
+	}
+	return &AdminHandler{creator: creator, redeliverer: redeliverer, orders: orders}
 }
 
 // AdminCreateFulfillmentRequest 管理端录入交付请求。
@@ -98,6 +112,48 @@ func (h *AdminHandler) AdminCreateFulfillment(c *gin.Context) {
 	}
 
 	response.Success(c, fulfillment)
+}
+
+// AdminRedeliverAccounts 重新交付一个（子）订单的成品号。
+func (h *AdminHandler) AdminRedeliverAccounts(c *gin.Context) {
+	adminID, ok := ginutil.GetAdminID(c)
+	if !ok {
+		return
+	}
+	orderID, err := ginutil.ParseParamUint(c, "id")
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.order_item_invalid", nil)
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
+	if err := h.redeliverer.RedeliverAccounts(orderID, adminID, req.Reason); err != nil {
+		switch {
+		case errors.Is(err, ErrFulfillmentExists):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.fulfillment_exists", nil)
+		case errors.Is(err, ErrFulfillmentInvalid):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.fulfillment_invalid", nil)
+		case errors.Is(err, ErrOrderStatusInvalid):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.order_status_invalid", nil)
+		case errors.Is(err, ErrOrderNotFound):
+			ginutil.RespondError(c, response.CodeNotFound, "error.order_not_found", nil)
+		case errors.Is(err, ErrReservedAccountsLost):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.redeliver_reserved_lost", nil)
+		case errors.Is(err, ErrCredentialsUnavailable):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.redeliver_unreadable", nil)
+		case errors.Is(err, ErrReasonRequired):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.supply_reason_required", nil)
+		default:
+			ginutil.RespondError(c, response.CodeInternal, "error.fulfillment_create_failed", err)
+		}
+		return
+	}
+	response.Success(c, nil)
 }
 
 // AdminDownloadFulfillment 管理端下载订单交付内容。

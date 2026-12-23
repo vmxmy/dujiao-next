@@ -154,7 +154,9 @@ func (c *Consumer) handleOrderStatusEmail(ctx context.Context, task *asynq.Task)
 		IsGuest:      order.UserID == 0,
 		MailBrand:    emailBrand,
 	}
-	if fulfillmentdomain.ShouldAttachFulfillmentPayload(payloadText) {
+	if status == constants.OrderEmailAccountReplaced {
+		input.AccountOrderURL = orderPageURL(emailBrand.SiteURL, order)
+	} else if fulfillmentdomain.ShouldAttachFulfillmentPayload(payloadText) {
 		// 交付内容过大，正文不放交付内容，以附件形式发送
 		input.AttachmentName = fmt.Sprintf("order_%s_delivery.txt", order.OrderNo)
 		input.AttachmentContent = payloadText

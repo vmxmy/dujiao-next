@@ -41,16 +41,24 @@ e = some(where (p.eft == allow))
 m = (g(r.sub, p.sub) || r.sub == p.sub) && keyMatch2(r.obj, p.obj) && (r.act == p.act || p.act == "*") && grantsExplicitly(r.obj, r.act, p.obj, p.act)
 `
 
-// explicitOnlyPolicies 是必须单独授权的操作：只有对象与动作完全一致的策略才算授权，通配策略不生效。
-// 前端 stores/auth.ts 的 EXPLICIT_ONLY_PERMISSIONS 需与此保持一致。
-var explicitOnlyPolicies = []Policy{
+// superGrantOnlyPolicies 是只能由超级管理员授予的操作：查看凭据原文与读取付款凭证。
+var superGrantOnlyPolicies = []Policy{
 	{Object: "/admin/supply/items/:id/reveal", Action: "POST"},
 	{Object: "/admin/supply/payment-proofs/:id", Action: "GET"},
 }
 
-// IsSuperGrantOnly 判断一条策略是否授予必须单独授权的操作；这类策略只能由超级管理员授予。
+// explicitOnlyPolicies 是必须单独授权的操作：只有对象与动作完全一致的策略才算授权，通配策略不生效。
+// 售后截图可能带买家资料，付款登记与冲正涉及供应商货款，同样不接受通配策略，但分别随客服、财务角色发放。
+// 前端 stores/auth.ts 的 EXPLICIT_ONLY_PERMISSIONS 需与此保持一致。
+var explicitOnlyPolicies = append([]Policy{
+	{Object: "/admin/account-after-sales/:id/screenshots/:screenshot_id", Action: "GET"},
+	{Object: "/admin/supplier-settlements/payments", Action: "POST"},
+	{Object: "/admin/supplier-settlements/payments/:id/reverse", Action: "POST"},
+}, superGrantOnlyPolicies...)
+
+// IsSuperGrantOnly 判断一条策略是否只能由超级管理员授予。
 func IsSuperGrantOnly(object, action string) bool {
-	return slices.Contains(explicitOnlyPolicies, Policy{Object: NormalizeObject(object), Action: NormalizeAction(action)})
+	return slices.Contains(superGrantOnlyPolicies, Policy{Object: NormalizeObject(object), Action: NormalizeAction(action)})
 }
 
 // grantsExplicitly 对普通操作恒为真；对必须单独授权的操作，要求策略精确指向它。
@@ -158,7 +166,7 @@ func (s *Service) AdminHoldsSuperGrantOnly(adminID uint) (bool, error) {
 }
 
 func (s *Service) holdsSuperGrantOnly(subject string) (bool, error) {
-	for _, protected := range explicitOnlyPolicies {
+	for _, protected := range superGrantOnlyPolicies {
 		allowed, err := s.Enforce(subject, protected.Object, protected.Action)
 		if err != nil || allowed {
 			return allowed, err

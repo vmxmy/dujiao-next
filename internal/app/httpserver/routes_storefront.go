@@ -178,7 +178,7 @@ func registerStorefrontRoutes(
 
 		// 供应商控制台：身份由登录用户解析，只在主站开放。
 		supplierConsole := user.Group("/supplier", middleware.RequireMainTenant("error.forbidden"))
-		supplytransport.RegisterSupplierRoutes(supplierConsole, supplytransport.NewSupplierHandler(c.SupplyService))
+		supplytransport.RegisterSupplierRoutes(supplierConsole, supplytransport.NewSupplierHandler(c.SupplyService, c.SupplySettlementService))
 
 		// API 对接权限（用户中心）
 		apicredentialtransport.RegisterUserRoutes(user, userApiCredentialHandler)

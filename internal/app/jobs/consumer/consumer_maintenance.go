@@ -3,6 +3,7 @@ package consumer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -106,7 +107,7 @@ func (c *Consumer) handleReconciliationRun(ctx context.Context, task *asynq.Task
 	return nil
 }
 
-// handleSupplyMaintenance 下架临期成品号，并清除保留期已满的凭据与付款凭证。
+// handleSupplyMaintenance 下架临期成品号、清除保留期已满的凭据与付款凭证，并为满质保期的号生成应结。
 func (c *Consumer) handleSupplyMaintenance(_ context.Context, _ *asynq.Task) error {
 	if c == nil || c.SupplyService == nil {
 		logger.Debugw("worker_supply_maintenance_skip_nil", "consumer_nil", c == nil)
@@ -115,6 +116,13 @@ func (c *Consumer) handleSupplyMaintenance(_ context.Context, _ *asynq.Task) err
 	report, err := c.SupplyService.RunMaintenance()
 	if report.Expired > 0 || report.Purged > 0 {
 		logger.Infow("worker_supply_maintenance_done", "expired", report.Expired, "purged", report.Purged)
+	}
+	if c.SupplySettlementService != nil {
+		accrued, accrueErr := c.SupplySettlementService.Accrue()
+		if accrued > 0 {
+			logger.Infow("worker_supply_payables_accrued", "count", accrued)
+		}
+		err = errors.Join(err, accrueErr)
 	}
 	if err != nil {
 		logger.Warnw("worker_supply_maintenance_failed", "error", err)

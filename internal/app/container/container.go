@@ -78,6 +78,8 @@ import (
 	siteconnectioncontract "github.com/dujiao-next/internal/modules/siteconnection/contract"
 	sitemapapp "github.com/dujiao-next/internal/modules/sitemap/application"
 	supplyapp "github.com/dujiao-next/internal/modules/supply/application"
+	"github.com/dujiao-next/internal/modules/supply/application/aftersale"
+	"github.com/dujiao-next/internal/modules/supply/application/settlement"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	broadcastapp "github.com/dujiao-next/internal/modules/telegram/broadcast/application"
 	broadcastcontract "github.com/dujiao-next/internal/modules/telegram/broadcast/contract"
@@ -202,6 +204,8 @@ type Container struct {
 	SiteConnectionService         *siteconnectionapp.Service
 	ZovoCardService               *zovocardapp.Service
 	SupplyService                 *supplyapp.Service
+	SupplySettlementService       *settlement.Service
+	AccountAfterSaleService       *aftersale.Service
 	ProductMappingService         *mappingapp.Service
 	ProcurementOrderService       *procurementapp.Service
 	DownstreamCallbackService     *downstreamcallbackapp.Service

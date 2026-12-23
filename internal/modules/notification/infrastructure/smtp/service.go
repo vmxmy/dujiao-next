@@ -96,6 +96,9 @@ func (s *Service) SendOrderStatusEmailWithTemplate(toEmail string, input notific
 
 func buildOrderStatusContentFromTemplate(input notificationcontract.OrderStatusEmailInput, locale string, tmplSetting settingsmessaging.OrderEmailTemplateSetting) (string, string) {
 	normalized := normalizeLocale(locale)
+	if input.Status == constants.OrderEmailAccountReplaced {
+		return buildAccountReplacedContent(input, normalized)
+	}
 
 	// 根据订单状态选择场景模板
 	var sceneTmpl settingsmessaging.OrderEmailSceneTemplate
@@ -382,8 +385,17 @@ func applyVerifyCodeBrand(locale, subject, body string, brand mailbrand.Brand) (
 	return subject, body
 }
 
+// buildAccountReplacedContent 使用固定文案：换号邮件只含订单链接，不受自定义模板影响。
+func buildAccountReplacedContent(input notificationcontract.OrderStatusEmailInput, locale string) (string, string) {
+	return i18n.Sprintf(locale, "email.account_replaced.subject", input.OrderNo),
+		i18n.Sprintf(locale, "email.account_replaced.body", input.OrderNo, input.AccountOrderURL)
+}
+
 func buildOrderStatusContent(input notificationcontract.OrderStatusEmailInput, locale string) (string, string) {
 	normalized := normalizeLocale(locale)
+	if input.Status == constants.OrderEmailAccountReplaced {
+		return buildAccountReplacedContent(input, normalized)
+	}
 	statusKey := "order.status." + strings.ToLower(strings.TrimSpace(input.Status))
 	statusLabel := i18n.T(normalized, statusKey)
 	if statusLabel == statusKey {
