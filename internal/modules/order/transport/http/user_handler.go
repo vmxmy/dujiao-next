@@ -64,7 +64,7 @@ type UserLookup interface {
 
 // AccountCredentialReader 读取已交付成品号的凭据；只能在确认订单归属之后调用。
 type AccountCredentialReader interface {
-	DeliveredAccounts(cardSecretIDs []uint) ([]supplycontract.DeliveredAccount, error)
+	DeliveredAccounts(orderID uint) ([]supplycontract.DeliveredAccount, error)
 }
 
 // OrderPaymentChannelsRequest 查询订单可用支付渠道请求
@@ -429,7 +429,7 @@ func enrichOrderWithRefundRecords(refunds RefundRecordDirectory, order *orderdom
 	}
 }
 
-// orderAccounts 是一个（子）订单交付的全部成品号。
+// orderAccounts 是一个（子）订单交付的全部成品号，含已更换与已退款的号。
 type orderAccounts struct {
 	OrderNo  string                            `json:"order_no"`
 	Accounts []supplycontract.DeliveredAccount `json:"accounts"`
@@ -444,7 +444,7 @@ func respondOrderAccounts(c *gin.Context, reader AccountCredentialReader, order 
 		if delivered.Fulfillment == nil || len(delivered.Fulfillment.AccountRefs) == 0 {
 			continue
 		}
-		accounts, err := reader.DeliveredAccounts(delivered.Fulfillment.AccountRefs)
+		accounts, err := reader.DeliveredAccounts(delivered.ID)
 		if err != nil {
 			ginutil.RespondError(c, response.CodeInternal, "error.supply_credentials_unavailable", err)
 			return

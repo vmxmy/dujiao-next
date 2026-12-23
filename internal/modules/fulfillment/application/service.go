@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	fulfillmentcontract "github.com/dujiao-next/internal/modules/fulfillment/contract"
 	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
@@ -15,6 +16,7 @@ import (
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
 	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
+	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
 
 	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/constants"
@@ -36,9 +38,10 @@ type Service struct {
 	accounts              AccountDelivery
 }
 
-// AccountDelivery 确认成品号凭据可以交付，并在无法读取时告警。
+// AccountDelivery 交付成品号，并在凭据无法读取时告警。
 type AccountDelivery interface {
-	EnsureDeliverable(items supplycontract.OrderItemStore, cardSecretIDs []uint) error
+	// RecordDelivery 在交付事务内确认凭据可用并写入交付记录；凭据不可用时返回错误，由事务整体回滚。
+	RecordDelivery(store supplycontract.OrderItemStore, input supplycontract.DeliveryInput) error
 	AlertUndeliverable(cardSecretIDs []uint)
 }
 
@@ -239,6 +242,20 @@ func (s *Service) CreateManual(input CreateManualInput) (*fulfillmentdomain.Fulf
 
 // CreateAuto 自动交付
 func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, error) {
+	return s.createAuto(orderID, nil)
+}
+
+// RedeliverAccounts 由后台重新交付已付款、但因凭据无法读取而没有交付的成品号订单。
+// 只交付下单时占用的那些号；已经交付过或占用已失效时返回错误，不会改发别的号。
+func (s *Service) RedeliverAccounts(orderID uint, redelivery supplycontract.Redelivery) (*fulfillmentdomain.Fulfillment, error) {
+	redelivery.Reason = strings.TrimSpace(redelivery.Reason)
+	if redelivery.AdminID == 0 || redelivery.Reason == "" || utf8.RuneCountInString(redelivery.Reason) > supplydomain.MaxReasonLength {
+		return nil, supplycontract.ErrReasonRequired
+	}
+	return s.createAuto(orderID, &redelivery)
+}
+
+func (s *Service) createAuto(orderID uint, redelivery *supplycontract.Redelivery) (*fulfillmentdomain.Fulfillment, error) {
 	if orderID == 0 {
 		return nil, ErrFulfillmentInvalid
 	}
@@ -263,6 +280,9 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 	for _, item := range order.Items {
 		if strings.TrimSpace(item.FulfillmentType) != constants.FulfillmentTypeAuto {
 			return nil, ErrFulfillmentNotAuto
+		}
+		if redelivery != nil && !item.IsAccount {
+			return nil, ErrFulfillmentInvalid
 		}
 	}
 
@@ -311,6 +331,9 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 				reservedByKey[key] = cachedReserved[take:]
 			}
 
+			if redelivery != nil && len(selected) < item.Quantity {
+				return ErrReservedAccountsLost
+			}
 			if len(selected) < item.Quantity {
 				need := item.Quantity - len(selected)
 				availableRows, err := secretRepo.ListAvailableByProduct(item.ProductID, item.SKUID, need)
@@ -340,7 +363,9 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			if s.accounts == nil {
 				return ErrCredentialsUnavailable
 			}
-			if err := s.accounts.EnsureDeliverable(tx.AccountItems(), accountRefs); err != nil {
+			if err := s.accounts.RecordDelivery(tx.AccountItems(), supplycontract.DeliveryInput{
+				OrderID: orderID, CardSecretIDs: accountRefs, PaidAmount: locked.TotalAmount, At: now, Redelivery: redelivery,
+			}); err != nil {
 				return err
 			}
 		}
@@ -364,6 +389,9 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		}
+		if redelivery != nil {
+			fulfillment.DeliveredBy = &redelivery.AdminID
+		}
 		if err := tx.Fulfillments().Create(fulfillment); err != nil {
 			return ErrFulfillmentCreateFailed
 		}
@@ -381,6 +409,8 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			return nil, ErrFulfillmentExists
 		case errors.Is(err, ErrOrderStatusInvalid):
 			return nil, ErrOrderStatusInvalid
+		case errors.Is(err, ErrReservedAccountsLost):
+			return nil, ErrReservedAccountsLost
 		case errors.Is(err, ErrCardSecretInsufficient):
 			return nil, ErrCardSecretInsufficient
 		case errors.Is(err, ErrOrderUpdateFailed):

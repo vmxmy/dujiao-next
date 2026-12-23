@@ -88,7 +88,7 @@ type AccountingPolicy interface {
 
 // MaskedAccountReader 读取已交付成品号的打码内容。
 type MaskedAccountReader interface {
-	MaskedAccounts(cardSecretIDs []uint) ([]supplycontract.MaskedAccount, error)
+	MaskedAccounts(orderID uint) ([]supplycontract.MaskedAccount, error)
 }
 
 // AdminHandler 处理后台订单 HTTP。
@@ -405,7 +405,7 @@ func (h *AdminHandler) deliveredAccounts(order *orderdomain.Order) ([]AdminOrder
 		if delivered.Fulfillment == nil || len(delivered.Fulfillment.AccountRefs) == 0 {
 			continue
 		}
-		accounts, err := h.accounts.MaskedAccounts(delivered.Fulfillment.AccountRefs)
+		accounts, err := h.accounts.MaskedAccounts(delivered.ID)
 		if err != nil {
 			return nil, err
 		}

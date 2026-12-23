@@ -8,54 +8,96 @@ import (
 	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
 )
 
-// EnsureDeliverable 在交付事务内确认每个号的凭据都能解密；任何一个失败都不能交付。
-func (s *Service) EnsureDeliverable(items supplycontract.OrderItemStore, cardSecretIDs []uint) error {
-	_, _, err := s.openDelivered(items, cardSecretIDs)
-	return err
+// EnsureDeliverable 在事务内确认每个号的凭据都能解密，并按 cardSecretIDs 的顺序返回它们；任何一个失败都不能交付。
+func (s *Service) EnsureDeliverable(items supplycontract.OrderItemStore, cardSecretIDs []uint) ([]supplydomain.Item, error) {
+	rows, _, err := s.openDelivered(items, cardSecretIDs)
+	return rows, err
 }
 
-// DeliveredAccounts 返回已交付成品号的凭据，按 cardSecretIDs 的顺序排列。调用方必须先确认订单归属。
-func (s *Service) DeliveredAccounts(cardSecretIDs []uint) ([]supplycontract.DeliveredAccount, error) {
-	items, opened, err := s.openDelivered(s.store, cardSecretIDs)
+// RecordDelivery 在交付事务内确认凭据可用，并为每个号写入交付记录与实付金额。
+func (s *Service) RecordDelivery(store supplycontract.OrderItemStore, input supplycontract.DeliveryInput) error {
+	items, err := s.EnsureDeliverable(store, input.CardSecretIDs)
 	if err != nil {
-		s.AlertUndeliverable(cardSecretIDs)
-		return nil, err
+		return err
 	}
-	types, err := s.accountTypesOf(items)
-	if err != nil {
-		return nil, err
-	}
-	accounts := make([]supplycontract.DeliveredAccount, 0, len(items))
+	at := input.At.UTC()
+	shares := supplydomain.SplitPaid(input.PaidAmount, len(items))
+	deliveries := make([]supplydomain.Delivery, 0, len(items))
 	for i, item := range items {
-		accountType := types[item.AccountTypeID]
-		fields := make([]supplycontract.DeliveredField, 0, len(accountType.Fields))
-		for _, field := range accountType.Fields {
-			if value := opened[i][field.Key]; value != "" {
-				fields = append(fields, supplycontract.DeliveredField{
-					Key: field.Key, Type: field.Type, Labels: field.Labels, Value: value,
-					Sensitive: field.Mask == supplydomain.MaskFull,
-				})
+		delivery := supplydomain.Delivery{
+			OrderID: input.OrderID, ItemID: item.ID, CardSecretID: *item.CardSecretID, SupplierID: item.SupplierID,
+			PaidAmount: shares[i], Status: supplydomain.DeliveryStatusActive, DeliveredAt: at, CreatedAt: at, UpdatedAt: at,
+		}
+		if input.Redelivery != nil {
+			delivery.RedeliveredBy = &input.Redelivery.AdminID
+			delivery.RedeliverReason = input.Redelivery.Reason
+		}
+		deliveries = append(deliveries, delivery)
+	}
+	return store.CreateDeliveries(deliveries)
+}
+
+// DeliveredAccounts 返回订单交付的全部成品号；已更换或已退款的号只有状态，不解密也不返回凭据。调用方必须先确认订单归属。
+func (s *Service) DeliveredAccounts(orderID uint) ([]supplycontract.DeliveredAccount, error) {
+	deliveries, items, types, err := s.deliveriesOf(orderID)
+	if err != nil {
+		return nil, err
+	}
+	active := make([]uint, 0, len(deliveries))
+	for _, delivery := range deliveries {
+		if delivery.Status == supplydomain.DeliveryStatusActive {
+			active = append(active, delivery.CardSecretID)
+		}
+	}
+	_, opened, err := s.openDelivered(s.store, active)
+	if err != nil {
+		s.AlertUndeliverable(active)
+		return nil, err
+	}
+	accounts := make([]supplycontract.DeliveredAccount, 0, len(deliveries))
+	for _, delivery := range deliveries {
+		accountType := types[items[delivery.ItemID].AccountTypeID]
+		account := supplycontract.DeliveredAccount{
+			Status: delivery.Status, AccountType: accountType.Name, Fields: []supplycontract.DeliveredField{},
+		}
+		if delivery.Status == supplydomain.DeliveryStatusActive {
+			values := opened[0]
+			opened = opened[1:]
+			for _, field := range accountType.Fields {
+				if value := values[field.Key]; value != "" {
+					account.Fields = append(account.Fields, supplycontract.DeliveredField{
+						Key: field.Key, Type: field.Type, Labels: field.Labels, Value: value,
+						Sensitive: field.Mask == supplydomain.MaskFull,
+					})
+				}
 			}
 		}
-		accounts = append(accounts, supplycontract.DeliveredAccount{
-			Reference: *item.CardSecretID, AccountType: accountType.Name, Fields: fields,
-		})
+		accounts = append(accounts, account)
 	}
 	return accounts, nil
 }
 
-// MaskedAccounts 返回已交付成品号的打码内容，供后台订单页使用。
-func (s *Service) MaskedAccounts(cardSecretIDs []uint) ([]supplycontract.MaskedAccount, error) {
-	items, err := s.store.ItemsByCardSecretIDs(unique(cardSecretIDs))
+// MaskedAccounts 返回订单交付的全部成品号的打码内容与售后状态，供后台订单页使用。
+func (s *Service) MaskedAccounts(orderID uint) ([]supplycontract.MaskedAccount, error) {
+	deliveries, items, types, err := s.deliveriesOf(orderID)
 	if err != nil {
 		return nil, err
 	}
-	types, err := s.accountTypesOf(items)
+	deliveryIDs := make([]uint, 0, len(deliveries))
+	for _, delivery := range deliveries {
+		deliveryIDs = append(deliveryIDs, delivery.ID)
+	}
+	open, err := s.store.OpenAfterSalesByDeliveryIDs(deliveryIDs)
 	if err != nil {
 		return nil, err
 	}
-	accounts := make([]supplycontract.MaskedAccount, 0, len(items))
-	for _, item := range items {
+	openByDelivery := make(map[uint]uint, len(open))
+	for _, afterSale := range open {
+		openByDelivery[afterSale.DeliveryID] = afterSale.ID
+	}
+	accounts := make([]supplycontract.MaskedAccount, 0, len(deliveries))
+	for _, delivery := range deliveries {
+		item := items[delivery.ItemID]
 		accountType := types[item.AccountTypeID]
 		fields := make([]supplycontract.MaskedField, 0, len(accountType.Fields))
 		for _, field := range accountType.Fields {
@@ -64,10 +106,37 @@ func (s *Service) MaskedAccounts(cardSecretIDs []uint) ([]supplycontract.MaskedA
 			}
 		}
 		accounts = append(accounts, supplycontract.MaskedAccount{
-			Reference: *item.CardSecretID, ItemID: item.ID, AccountType: accountType.Name, Fields: fields,
+			DeliveryID: delivery.ID, ItemID: item.ID, ReplacesDeliveryID: delivery.ReplacesID, OpenAfterSaleID: openByDelivery[delivery.ID],
+			Status: delivery.Status, RefundKind: delivery.RefundKind, DeliveredAt: delivery.DeliveredAt,
+			WarrantyEndsAt: delivery.DeliveredAt.Add(supplydomain.WarrantyPeriod), PaidAmount: delivery.PaidAmount,
+			AccountType: accountType.Name, Fields: fields,
 		})
 	}
 	return accounts, nil
+}
+
+func (s *Service) deliveriesOf(orderID uint) ([]supplydomain.Delivery, map[uint]supplydomain.Item, map[uint]supplydomain.AccountType, error) {
+	deliveries, err := s.store.DeliveriesByOrderIDs([]uint{orderID})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	cardIDs := make([]uint, 0, len(deliveries))
+	for _, delivery := range deliveries {
+		cardIDs = append(cardIDs, delivery.CardSecretID)
+	}
+	rows, err := s.store.ItemsByCardSecretIDs(cardIDs)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	types, err := s.accountTypesOf(rows)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	items := make(map[uint]supplydomain.Item, len(rows))
+	for _, item := range rows {
+		items[item.ID] = item
+	}
+	return deliveries, items, types, nil
 }
 
 // AlertUndeliverable 通知管理员有凭据无法读取；日志与告警都不含凭据。

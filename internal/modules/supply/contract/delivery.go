@@ -1,8 +1,29 @@
 package contract
 
-// DeliveredAccount 是交付给买家的一个成品号；Reference 是关联的卡密行 ID。
+import (
+	"time"
+
+	"github.com/dujiao-next/internal/shared/money"
+)
+
+// DeliveryInput 描述一次交付。Redelivery 非空表示由后台重新交付。
+type DeliveryInput struct {
+	OrderID       uint
+	CardSecretIDs []uint
+	PaidAmount    money.Amount
+	At            time.Time
+	Redelivery    *Redelivery
+}
+
+// Redelivery 记录谁因为什么原因重新交付。
+type Redelivery struct {
+	AdminID uint
+	Reason  string
+}
+
+// DeliveredAccount 是买家看到的一个成品号。已更换或已退款的号只有状态，Fields 为空。
 type DeliveredAccount struct {
-	Reference   uint              `json:"-"`
+	Status      string            `json:"status"`
 	AccountType map[string]string `json:"account_type"`
 	Fields      []DeliveredField  `json:"fields"`
 }
@@ -18,10 +39,18 @@ type DeliveredField struct {
 
 // MaskedAccount 是后台订单页看到的成品号，只含打码内容。
 type MaskedAccount struct {
-	Reference   uint              `json:"-"`
-	ItemID      uint              `json:"item_id"`
-	AccountType map[string]string `json:"account_type"`
-	Fields      []MaskedField     `json:"fields"`
+	DeliveryID uint `json:"delivery_id"`
+	ItemID     uint `json:"item_id"`
+	// ReplacesDeliveryID 非空表示这是换上的新号。
+	ReplacesDeliveryID *uint             `json:"replaces_delivery_id"`
+	OpenAfterSaleID    uint              `json:"open_after_sale_id"`
+	Status             string            `json:"status"`
+	RefundKind         string            `json:"refund_kind"`
+	DeliveredAt        time.Time         `json:"delivered_at"`
+	WarrantyEndsAt     time.Time         `json:"warranty_ends_at"`
+	PaidAmount         money.Amount      `json:"paid_amount"`
+	AccountType        map[string]string `json:"account_type"`
+	Fields             []MaskedField     `json:"fields"`
 }
 
 type MaskedField struct {

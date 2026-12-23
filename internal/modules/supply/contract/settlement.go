@@ -1,0 +1,91 @@
+package contract
+
+import (
+	"time"
+
+	supplydomain "github.com/dujiao-next/internal/modules/supply/domain"
+)
+
+// AfterSaleFilter 是后台售后列表的查询条件。
+type AfterSaleFilter struct {
+	Status   string
+	OrderIDs []uint
+	Page     int
+	PageSize int
+}
+
+// PayableFilter 是应结列表的查询条件；供应商端必须带 SupplierID。
+type PayableFilter struct {
+	SupplierID uint
+	Status     string
+	Page       int
+	PageSize   int
+}
+
+// LedgerFilter 是付款与流水列表的查询条件；供应商端必须带 SupplierID。
+type LedgerFilter struct {
+	SupplierID uint
+	Page       int
+	PageSize   int
+}
+
+// DeliveryStore 持久化交付记录；查不到时返回 nil, nil。
+type DeliveryStore interface {
+	CreateDeliveries(rows []supplydomain.Delivery) error
+	DeliveryByID(id uint) (*supplydomain.Delivery, error)
+	DeliveriesByIDs(ids []uint) ([]supplydomain.Delivery, error)
+	// DeliveriesByOrderIDs 按原始号的交付顺序返回，换上的新号紧跟在被换掉的号后面。
+	DeliveriesByOrderIDs(orderIDs []uint) ([]supplydomain.Delivery, error)
+	DeliveriesByItemIDs(itemIDs []uint) ([]supplydomain.Delivery, error)
+	// LockDelivery 在事务内占住交付记录，使同一个号的售后处理互斥。
+	LockDelivery(id uint) (*supplydomain.Delivery, error)
+	// CloseDelivery 把仍有效的交付置为已更换或已退款；已经关闭时返回 false。
+	CloseDelivery(id uint, status, refundKind string, at time.Time) (bool, error)
+}
+
+// AfterSaleStore 持久化售后登记与截图。
+type AfterSaleStore interface {
+	// CreateAfterSale 在该号已有处理中的售后时返回 ErrAfterSaleOpen。
+	CreateAfterSale(row *supplydomain.AfterSale) error
+	AfterSaleByID(id uint) (*supplydomain.AfterSale, error)
+	ListAfterSales(filter AfterSaleFilter) ([]supplydomain.AfterSale, int64, error)
+	// OpenAfterSalesByDeliveryIDs 返回这些交付中处理中的售后。
+	OpenAfterSalesByDeliveryIDs(deliveryIDs []uint) ([]supplydomain.AfterSale, error)
+	// ResolveAfterSale 写入处理结果；售后已经处理完时返回 false。
+	ResolveAfterSale(row supplydomain.AfterSale) (bool, error)
+	CreateScreenshots(rows []supplydomain.Screenshot) error
+	ScreenshotByID(id uint) (*supplydomain.Screenshot, error)
+	ScreenshotIDs(afterSaleID uint) ([]uint, error)
+}
+
+// SettlementStore 持久化违规、应结、流水与付款；除列表与余额外，写入前必须先占住供应商行。
+type SettlementStore interface {
+	// CreateViolation 在该号已有违规记录时返回 false。
+	CreateViolation(row *supplydomain.Violation) (bool, error)
+	ViolationsByItemIDs(itemIDs []uint) ([]supplydomain.Violation, error)
+	ItemsInScope(scope DelistScope) ([]supplydomain.Item, error)
+
+	// SuppliersWithAccruals 返回有应结待生成的供应商。
+	SuppliersWithAccruals(deliveredBefore time.Time) ([]uint, error)
+	// AccruableDeliveries 返回该供应商可以生成应结的交付。
+	AccruableDeliveries(supplierID uint, deliveredBefore time.Time, limit int) ([]supplydomain.Delivery, error)
+	CreatePayable(row *supplydomain.Payable) error
+	PayableByDeliveryID(deliveryID uint) (*supplydomain.Payable, error)
+	PayablesByIDs(ids []uint) ([]supplydomain.Payable, error)
+	ListPayables(filter PayableFilter) ([]supplydomain.Payable, int64, error)
+	// PaidPayableIDs 返回 ids 中处于未冲正付款里的应结。
+	PaidPayableIDs(ids []uint) ([]uint, error)
+
+	AppendEntries(rows []supplydomain.LedgerEntry) error
+	// EntriesByPayableIDs 按写入顺序返回这些应结自己的流水。
+	EntriesByPayableIDs(ids []uint) ([]supplydomain.LedgerEntry, error)
+	// Balances 由流水汇总余额；没有流水的供应商不返回。
+	Balances(supplierIDs []uint) ([]supplydomain.Balance, error)
+
+	CreatePayment(row *supplydomain.Payment) error
+	CreatePaymentItems(rows []supplydomain.PaymentItem) error
+	PaymentByID(id uint) (*supplydomain.Payment, error)
+	ReversalOf(paymentID uint) (*supplydomain.Payment, error)
+	ListPayments(filter LedgerFilter) ([]supplydomain.Payment, int64, error)
+	PaymentItemsByPaymentIDs(ids []uint) ([]supplydomain.PaymentItem, error)
+}
