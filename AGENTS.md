@@ -44,6 +44,7 @@
    策略用 `keyMatch2`，`/admin/products/:id` 会匹配 `/admin/products/batch-status`，加策略前确认是否已被通配覆盖。
    查看成品号凭据原文、读取付款凭证必须有精确策略，`/admin/*` 等通配策略不算授权，见 `internal/authz/service.go` 的 `superGrantOnlyPolicies`；这两项只有超级管理员能授予或分配。
    读取售后截图、供应商付款登记与冲正同样必须有精确策略（`explicitOnlyPolicies`），但随 `support`、`finance` 角色发放。
+   撤销违规只限超级管理员：角色策略无效，由 handler 强制校验。
    `internal/app/httpserver/rbac_coverage_test.go` 会校验覆盖情况。
 4. **i18n**：API 返回给用户的文案走 `internal/i18n/messages.go` 的消息 key，三种语言（`zh-CN`、`zh-TW`、`en-US`）同时补齐。
 5. **新增顶层路由前缀**：`/api`、`/uploads`、`/health` 是保留前缀，未命中返回 404 而非 SPA 首页。新增后端顶层前缀时同步更新 `internal/web/handler.go` 的 `reservedPaths`。
