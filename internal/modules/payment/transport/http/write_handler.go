@@ -202,11 +202,7 @@ func (h *WriteHandler) CreateGuestPayment(c *gin.Context) {
 	}
 	guestOrder, err := h.guestOrders.GetOrderByGuestOrderNoForTenant(tenantFromRequest(c), req.OrderNo, email, password)
 	if err != nil {
-		if errors.Is(err, ErrGuestOrderNotFound) {
-			ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
-			return
-		}
-		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		respondGuestLookupError(c, err)
 		return
 	}
 	result, err := h.payments.CreatePayment(CreatePaymentInput{
@@ -257,11 +253,7 @@ func (h *WriteHandler) CaptureGuestPayment(c *gin.Context) {
 		return
 	}
 	if _, err := h.guestOrders.GetOrderByGuestForTenant(tenantFromRequest(c), payment.OrderID, email, password); err != nil {
-		if errors.Is(err, ErrGuestOrderNotFound) {
-			ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
-			return
-		}
-		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		respondGuestLookupError(c, err)
 		return
 	}
 

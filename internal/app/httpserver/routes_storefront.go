@@ -66,6 +66,7 @@ func registerStorefrontRoutes(
 	redisClient *redis.Client,
 	loginRule middleware.RateLimitRule,
 	guestReadRule middleware.RateLimitRule,
+	guestCredentialRule middleware.RateLimitRule,
 	guestWriteRule middleware.RateLimitRule,
 	giftCardRedeemRule middleware.RateLimitRule,
 ) {
@@ -93,6 +94,11 @@ func registerStorefrontRoutes(
 		ordertransport.RegisterGuestPreviewRoute(guestRead, orderPreviewHandler)
 		ordertransport.RegisterGuestReadRoutes(guestRead, guestOrderHandler)
 		paymenttransport.RegisterGuestLatestRoute(guestRead, paymentLatestHandler)
+	}
+	guestCredentials := guest.Group("")
+	guestCredentials.Use(middleware.RateLimitMiddleware(redisClient, guestCredentialRule, middleware.KeyByClientNetwork))
+	{
+		ordertransport.RegisterGuestCredentialRoutes(guestCredentials, guestOrderHandler)
 	}
 	guestWrite := guest.Group("")
 	guestWrite.Use(middleware.RateLimitMiddleware(redisClient, guestWriteRule, middleware.KeyByIP))

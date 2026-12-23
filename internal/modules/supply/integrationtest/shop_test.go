@@ -16,6 +16,7 @@ import (
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 	orderapp "github.com/dujiao-next/internal/modules/order/application"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
+	"github.com/dujiao-next/internal/modules/order/infrastructure/guestguard"
 	paymentapp "github.com/dujiao-next/internal/modules/payment/application"
 	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
@@ -42,7 +43,7 @@ func useInMemoryOrderQueue(c *container.Container) {
 		AffiliateService: c.AffiliateService, MemberLevelService: c.MemberLevelService,
 		ResellerPricingResolver: c.ResellerPricingResolver, ResellerAccounting: c.ResellerAccountingLedger,
 		RiskControlService: c.OrderRiskControlService, ProductMappingService: c.ProductMappingService,
-		AccountSKUs: c.SupplyStore, ExpireMinutes: 15,
+		AccountSKUs: c.SupplyStore, GuestAccessGuard: guestguard.New(), ExpireMinutes: 15,
 	})
 }
 

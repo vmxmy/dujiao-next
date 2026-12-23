@@ -66,6 +66,13 @@ func RegisterGuestReadRoutes(guest gin.IRoutes, handler *GuestHandler) {
 	}
 	guest.GET("/orders", handler.ListGuestOrders)
 	guest.GET("/orders/:order_no", handler.GetGuestOrderByOrderNo)
+}
+
+// RegisterGuestCredentialRoutes 注册游客取出交付内容与成品号凭据的路由，调用方必须挂载更严格的限流。
+func RegisterGuestCredentialRoutes(guest gin.IRoutes, handler *GuestHandler) {
+	if guest == nil || handler == nil {
+		panic("order guest credential routes: required dependency is nil")
+	}
 	guest.GET("/orders/:order_no/fulfillment/download", handler.DownloadGuestFulfillment)
 	guest.GET("/orders/:order_no/accounts", handler.GetGuestOrderAccounts)
 }

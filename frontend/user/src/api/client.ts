@@ -161,7 +161,7 @@ function createClient(injectAuth: boolean) {
                 window.location.href = loginPathFor(window.location.pathname)
             }
             console.error('HTTP Error:', message)
-            return Promise.reject(new Error(message))
+            return Promise.reject(Object.assign(new Error(message), { status }))
         }
 
         // Business error check

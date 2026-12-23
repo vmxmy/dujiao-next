@@ -8,6 +8,7 @@ import (
 
 	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 
+	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 
 	ginutil "github.com/dujiao-next/internal/platform/http/ginutil"
@@ -88,11 +89,7 @@ func (h *LatestHandler) GetGuestLatestPayment(c *gin.Context) {
 
 	order, err := h.guestOrders.GetOrderByGuestOrderNoForTenant(tenantFromRequest(c), query.OrderNo, email, password)
 	if err != nil {
-		if errors.Is(err, ErrGuestOrderNotFound) {
-			ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
-			return
-		}
-		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		respondGuestLookupError(c, err)
 		return
 	}
 	h.respondLatestPayment(c, order)
@@ -148,4 +145,16 @@ func (h *LatestHandler) respondLatestPayment(c *gin.Context, order *orderdomain.
 	}
 
 	response.Success(c, paymentpresenter.NewLatestPaymentResp(payment, order.OrderNo))
+}
+
+func respondGuestLookupError(c *gin.Context, err error) {
+	var locked *ordercontract.GuestAccessLockedError
+	switch {
+	case errors.As(err, &locked):
+		ginutil.RespondTooManyRequests(c, "error.guest_access_locked", locked.RetryAfter)
+	case errors.Is(err, ErrGuestOrderNotFound):
+		ginutil.RespondError(c, response.CodeNotFound, "error.guest_order_not_found", nil)
+	default:
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+	}
 }

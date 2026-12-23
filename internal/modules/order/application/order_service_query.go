@@ -1,6 +1,7 @@
 package application
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -344,13 +345,19 @@ func (s *OrderService) GetOrderByGuest(orderID uint, email, password string) (*o
 
 // GetOrderByGuestForTenant 获取当前租户上下文中的游客订单详情。
 func (s *OrderService) GetOrderByGuestForTenant(tenant resellercontract.TenantContext, orderID uint, email, password string) (*orderdomain.Order, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	order, err := s.orderStore.GetByIDAndGuestScoped(orderID, email, password, orderScopeFromTenant(tenant))
+	target, err := s.orderStore.GetByID(orderID)
 	if err != nil {
 		return nil, ErrOrderFetchFailed
 	}
-	if order == nil {
+	if target == nil {
 		return nil, ErrGuestOrderNotFound
+	}
+	email = strings.ToLower(strings.TrimSpace(email))
+	order, err := s.verifyGuest(guestOrderSubject(target.OrderNo), func() (*orderdomain.Order, error) {
+		return s.orderStore.GetByIDAndGuestScoped(orderID, email, password, orderScopeFromTenant(tenant))
+	})
+	if err != nil {
+		return nil, err
 	}
 	if err := s.ensureOrderCanceledIfExpired(order); err != nil {
 		return nil, ErrOrderUpdateFailed
@@ -385,12 +392,11 @@ func (s *OrderService) GetOrderByGuestOrderNo(orderNo, email, password string) (
 // GetOrderByGuestOrderNoForTenant 获取当前租户上下文中的游客订单详情（按订单号）。
 func (s *OrderService) GetOrderByGuestOrderNoForTenant(tenant resellercontract.TenantContext, orderNo, email, password string) (*orderdomain.Order, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	order, err := s.orderStore.GetByOrderNoAndGuestScoped(orderNo, email, password, orderScopeFromTenant(tenant))
+	order, err := s.verifyGuest(guestOrderSubject(orderNo), func() (*orderdomain.Order, error) {
+		return s.orderStore.GetByOrderNoAndGuestScoped(orderNo, email, password, orderScopeFromTenant(tenant))
+	})
 	if err != nil {
-		return nil, ErrOrderFetchFailed
-	}
-	if order == nil {
-		return nil, ErrGuestOrderNotFound
+		return nil, err
 	}
 	if err := s.ensureOrderCanceledIfExpired(order); err != nil {
 		return nil, ErrOrderUpdateFailed
@@ -405,12 +411,11 @@ func (s *OrderService) GetOrderByGuestOrderNoForTenant(tenant resellercontract.T
 // GetAnyOrderByGuestOrderNoForTenant 支持父订单或子订单号获取当前租户上下文中的游客订单。
 func (s *OrderService) GetAnyOrderByGuestOrderNoForTenant(tenant resellercontract.TenantContext, orderNo, email, password string) (*orderdomain.Order, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	order, err := s.orderStore.GetAnyByOrderNoAndGuestScoped(orderNo, email, password, orderScopeFromTenant(tenant))
+	order, err := s.verifyGuest(guestOrderSubject(orderNo), func() (*orderdomain.Order, error) {
+		return s.orderStore.GetAnyByOrderNoAndGuestScoped(orderNo, email, password, orderScopeFromTenant(tenant))
+	})
 	if err != nil {
-		return nil, ErrOrderFetchFailed
-	}
-	if order == nil {
-		return nil, ErrGuestOrderNotFound
+		return nil, err
 	}
 	if err := s.ensureOrderCanceledIfExpired(order); err != nil {
 		return nil, ErrOrderUpdateFailed
@@ -504,9 +509,16 @@ func (s *OrderService) ListOrdersByGuest(email, password string, page, pageSize 
 // ListOrdersByGuestForTenant 获取当前租户上下文中的游客订单列表。
 func (s *OrderService) ListOrdersByGuestForTenant(tenant resellercontract.TenantContext, email, password string, page, pageSize int) ([]orderdomain.Order, int64, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
+	subject := guestEmailSubject(email)
+	if err := s.attemptGuestAccess(subject); err != nil {
+		return nil, 0, err
+	}
 	orders, total, err := s.orderStore.ListByGuestScoped(email, password, page, pageSize, orderScopeFromTenant(tenant))
 	if err != nil {
 		return nil, 0, ErrOrderFetchFailed
+	}
+	if total > 0 {
+		s.clearGuestAccess(subject)
 	}
 	if err := s.ensureOrdersCanceledIfExpired(orders); err != nil {
 		return nil, 0, ErrOrderUpdateFailed
@@ -560,5 +572,44 @@ func (s *OrderService) GetOrderForAdmin(orderID uint) (*orderdomain.Order, error
 		return nil, ErrOrderUpdateFailed
 	}
 	FillOrderItemsFromChildren(order)
+	return order, nil
+}
+
+var childOrderSuffix = regexp.MustCompile(`-\d+$`)
+
+// guestOrderSubject 让父订单与全部子订单共用一份计数，不能用子订单号多猜几轮。
+func guestOrderSubject(orderNo string) string {
+	return "order:" + childOrderSuffix.ReplaceAllString(strings.TrimSpace(orderNo), "")
+}
+
+// guestEmailSubject 用于只凭邮箱与密码列出订单的查询：它同样能验证密码是否正确。
+func guestEmailSubject(email string) string { return "email:" + email }
+
+func (s *OrderService) attemptGuestAccess(subject string) error {
+	if s.guestGuard == nil {
+		return nil
+	}
+	return s.guestGuard.Attempt(subject)
+}
+
+func (s *OrderService) clearGuestAccess(subject string) {
+	if s.guestGuard != nil {
+		s.guestGuard.Succeed(subject)
+	}
+}
+
+// verifyGuest 执行一次查单密码验证：没有匹配到订单算输错一次，匹配到则清零。
+func (s *OrderService) verifyGuest(subject string, find func() (*orderdomain.Order, error)) (*orderdomain.Order, error) {
+	if err := s.attemptGuestAccess(subject); err != nil {
+		return nil, err
+	}
+	order, err := find()
+	if err != nil {
+		return nil, ErrOrderFetchFailed
+	}
+	if order == nil {
+		return nil, ErrGuestOrderNotFound
+	}
+	s.clearGuestAccess(subject)
 	return order, nil
 }

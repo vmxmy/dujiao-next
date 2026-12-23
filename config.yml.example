@@ -13,6 +13,8 @@ server:
   mode: debug  # debug 或 release
   # 仅信任实际反向代理的地址或网段。留空表示完全不信任转发头、直接使用 TCP 来源地址。
   # 同机 Nginx 使用下面默认值；Docker/CDN 部署必须改成真实代理网段，禁止配置 0.0.0.0/0 或 ::/0。
+  # 游客查看成品号凭据按来源 IP 每分钟限 10 次：漏填代理网段会让全部游客共用代理 IP 的额度。
+  # 代理必须自行写入 X-Forwarded-For（如 Nginx 的 $proxy_add_x_forwarded_for），不能原样转发客户端带来的值。
   trusted_proxies:
     - 127.0.0.1/32
     - ::1/128
