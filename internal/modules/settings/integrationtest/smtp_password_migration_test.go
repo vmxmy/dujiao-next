@@ -1,4 +1,4 @@
-package migrations
+package integrationtest
 
 import (
 	"bytes"
@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dujiao-next/internal/bootstrap/database/migrations"
 	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/constants"
 	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
@@ -51,15 +52,15 @@ func TestEncryptStoredSMTPPassword(t *testing.T) {
 			t.Cleanup(func() { gormdb.DB = previous })
 			gormdb.DB = db.Session(&gorm.Session{Logger: gormlogger.New(log.New(&sqlLog, "", 0), gormlogger.Config{LogLevel: gormlogger.Info})})
 
-			require.NoError(t, EncryptStoredSMTPPassword(appSecret), "没有保存过 SMTP 设置时也能启动")
+			require.NoError(t, migrations.EncryptStoredSMTPPassword(appSecret), "没有保存过 SMTP 设置时也能启动")
 			require.NoError(t, db.Create(&settingsstore.SettingRecord{Key: constants.SettingKeySMTPConfig, ValueJSON: jsonmap.JSON{
 				"enabled": true, "host": "smtp.example.test", "port": 465, "username": "user", "password": password, "from": "alerts@example.test", "use_ssl": true,
 			}}).Error)
 
-			require.NoError(t, EncryptStoredSMTPPassword(appSecret))
+			require.NoError(t, migrations.EncryptStoredSMTPPassword(appSecret))
 			first := storedSMTPSetting(t, db)
 			require.NotContains(t, first, password)
-			require.NoError(t, EncryptStoredSMTPPassword(appSecret))
+			require.NoError(t, migrations.EncryptStoredSMTPPassword(appSecret))
 			require.Equal(t, first, storedSMTPSetting(t, db), "重复执行不得再次改写")
 
 			service := settingsapp.NewService(settingsstore.New(gormdb.DB)).WithSecretKey(appSecret)

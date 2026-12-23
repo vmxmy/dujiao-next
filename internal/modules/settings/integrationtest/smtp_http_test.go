@@ -1,4 +1,4 @@
-package settingsbootstrap
+package integrationtest
 
 import (
 	"net/http"
@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dujiao-next/internal/app/container"
+	settingsbootstrap "github.com/dujiao-next/internal/bootstrap/settingshttp"
 	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/constants"
 	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
@@ -21,7 +23,7 @@ func TestSMTPEndpointsNeverReturnStoredPassword(t *testing.T) {
 	store := memorysettings.New()
 	router := func(secretKey string) *gin.Engine {
 		settings := settingsapp.NewService(store).WithSecretKey(secretKey)
-		smtpHandler := settingstransport.NewSMTPHandler(settingsSMTPAdapter{settings: settings, cfg: &config.Config{}})
+		smtpHandler := settingsbootstrap.NewSMTPHandler(&container.Container{SettingService: settings}, &config.Config{})
 		engine := gin.New()
 		engine.GET("/smtp", smtpHandler.GetSMTP)
 		engine.PUT("/smtp", smtpHandler.UpdateSMTP)
