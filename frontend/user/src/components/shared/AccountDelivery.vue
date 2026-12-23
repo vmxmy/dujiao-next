@@ -23,7 +23,7 @@
             <Button v-if="field.sensitive" type="button" variant="outline" size="sm" :aria-label="`${isHidden(index, field) ? t('accountDelivery.show') : t('accountDelivery.hide')} ${label(field.labels)}`" @click="toggle(index, field)">
               {{ isHidden(index, field) ? t('accountDelivery.show') : t('accountDelivery.hide') }}
             </Button>
-            <Button type="button" variant="outline" size="sm" :aria-label="`${t('orderDetail.fulfillmentCopy')} ${label(field.labels)}`" @click="copy(index, field)">
+            <Button type="button" variant="outline" size="sm" :aria-label="`${t('accountDelivery.copy')} ${label(field.labels)}`" @click="copy(index, field)">
               {{ copiedKey === fieldKey(index, field) ? t('orderDetail.fulfillmentCopied') : t('accountDelivery.copy') }}
             </Button>
           </dd>
