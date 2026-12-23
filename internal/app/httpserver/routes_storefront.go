@@ -21,6 +21,7 @@ import (
 	paymentcallbacktransport "github.com/dujiao-next/internal/modules/payment/transport/http/callback"
 	resellertransport "github.com/dujiao-next/internal/modules/reseller/transport/http/user"
 	publicconfigtransport "github.com/dujiao-next/internal/modules/settings/transport/http/public"
+	supplytransport "github.com/dujiao-next/internal/modules/supply/transport/http"
 	wallettransport "github.com/dujiao-next/internal/modules/wallet/transport/http"
 
 	"github.com/gin-gonic/gin"
@@ -168,6 +169,10 @@ func registerStorefrontRoutes(
 			resellertransport.RegisterUserFinanceRoutes(resellerConsole, userResellerFinanceHandler)
 			resellertransport.RegisterUserOrderRoutes(resellerConsole, userResellerOrderHandler)
 		}
+
+		// 供应商控制台：身份由登录用户解析，只在主站开放。
+		supplierConsole := user.Group("/supplier", middleware.RequireMainTenant("error.forbidden"))
+		supplytransport.RegisterSupplierRoutes(supplierConsole, supplytransport.NewSupplierHandler(c.SupplyService))
 
 		// API 对接权限（用户中心）
 		apicredentialtransport.RegisterUserRoutes(user, userApiCredentialHandler)

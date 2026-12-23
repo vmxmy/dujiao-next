@@ -76,6 +76,8 @@ import (
 	siteconnectionapp "github.com/dujiao-next/internal/modules/siteconnection/application"
 	siteconnectioncontract "github.com/dujiao-next/internal/modules/siteconnection/contract"
 	sitemapapp "github.com/dujiao-next/internal/modules/sitemap/application"
+	supplyapp "github.com/dujiao-next/internal/modules/supply/application"
+	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
 	broadcastapp "github.com/dujiao-next/internal/modules/telegram/broadcast/application"
 	broadcastcontract "github.com/dujiao-next/internal/modules/telegram/broadcast/contract"
 	uploadapp "github.com/dujiao-next/internal/modules/upload/application"
@@ -129,6 +131,7 @@ type Container struct {
 	ZovoCardJobRepo        *zovocardgormstore.JobStore
 	ZovoCardImportedRepo   *zovocardgormstore.ImportedCDKStore
 	ZovoCardReconcileRepo  *zovocardgormstore.ReconcileStateStore
+	SupplyStore            supplycontract.Store
 	ProductMappingRepo     *mappinggormstore.MappingStore
 	SKUMappingRepo         *mappinggormstore.SKUMappingStore
 	ProcurementOrderRepo   *procurementgormstore.Store
@@ -195,6 +198,7 @@ type Container struct {
 	ApiCredentialService          *apicredentialapp.Service
 	SiteConnectionService         *siteconnectionapp.Service
 	ZovoCardService               *zovocardapp.Service
+	SupplyService                 *supplyapp.Service
 	ProductMappingService         *mappingapp.Service
 	ProcurementOrderService       *procurementapp.Service
 	DownstreamCallbackService     *downstreamcallbackapp.Service
