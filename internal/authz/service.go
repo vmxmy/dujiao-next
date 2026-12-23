@@ -37,8 +37,40 @@ g = _, _
 e = some(where (p.eft == allow))
 
 [matchers]
-m = (g(r.sub, p.sub) || r.sub == p.sub) && keyMatch2(r.obj, p.obj) && (r.act == p.act || p.act == "*")
+m = (g(r.sub, p.sub) || r.sub == p.sub) && keyMatch2(r.obj, p.obj) && (r.act == p.act || p.act == "*") && grantsExplicitly(r.obj, r.act, p.obj, p.act)
 `
+
+// explicitOnlyPolicies 是必须单独授权的操作：只有对象与动作完全一致的策略才算授权，通配策略不生效。
+// 前端 stores/auth.ts 的 EXPLICIT_ONLY_PERMISSIONS 需与此保持一致。
+var explicitOnlyPolicies = []Policy{
+	{Object: "/admin/supply/items/:id/reveal", Action: "POST"},
+	{Object: "/admin/supply/payment-proofs/:id", Action: "GET"},
+}
+
+// grantsExplicitly 对普通操作恒为真；对必须单独授权的操作，要求策略精确指向它。
+func grantsExplicitly(requestObject, requestAction, policyObject, policyAction string) bool {
+	for _, protected := range explicitOnlyPolicies {
+		if requestAction == protected.Action && util.KeyMatch2(requestObject, protected.Object) {
+			return policyObject == protected.Object && policyAction == protected.Action
+		}
+	}
+	return true
+}
+
+func grantsExplicitlyFunc(args ...any) (any, error) {
+	values := make([]string, 0, 4)
+	for _, arg := range args {
+		value, ok := arg.(string)
+		if !ok {
+			return false, fmt.Errorf("grantsExplicitly: arguments must be strings")
+		}
+		values = append(values, value)
+	}
+	if len(values) != 4 {
+		return false, fmt.Errorf("grantsExplicitly: expected 4 arguments, got %d", len(values))
+	}
+	return grantsExplicitly(values[0], values[1], values[2], values[3]), nil
+}
 
 // Policy 权限策略
 type Policy struct {
@@ -74,6 +106,7 @@ func NewService(db *gorm.DB) (*Service, error) {
 		return nil, fmt.Errorf("init authz enforcer failed: %w", err)
 	}
 	enforcer.AddFunction("keyMatch2", util.KeyMatch2Func)
+	enforcer.AddFunction("grantsExplicitly", grantsExplicitlyFunc)
 	enforcer.EnableAutoSave(true)
 
 	if err := enforcer.LoadPolicy(); err != nil {

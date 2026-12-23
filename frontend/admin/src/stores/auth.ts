@@ -72,6 +72,23 @@ function matchObject(requiredObject: string, grantedObject: string): boolean {
   return new RegExp(pattern).test(required)
 }
 
+/** 必须单独授权的操作，通配策略不算；与后端 internal/authz/service.go 的 explicitOnlyPolicies 保持一致。 */
+const EXPLICIT_ONLY_PERMISSIONS = ['POST:/admin/supply/items/:id/reveal', 'GET:/admin/supply/payment-proofs/:id']
+
+/** 判断一组已授予的权限是否覆盖某个操作。 */
+export function isPermissionGranted(permissions: string[], permission: string): boolean {
+  const required = parsePermissionKey(permission)
+  const key = normalizePermissionKey(required.action, required.object)
+  if (EXPLICIT_ONLY_PERMISSIONS.includes(key)) {
+    return permissions.includes(key)
+  }
+  return permissions.some((item) => {
+    const granted = parsePermissionKey(item)
+    const methodMatch = granted.action === '*' || granted.action === required.action
+    return methodMatch && matchObject(required.object, granted.object)
+  })
+}
+
 function buildPermissionKeys(policies: AdminAuthzPolicy[]): string[] {
   const set = new Set<string>()
   policies.forEach((item) => {
@@ -174,15 +191,7 @@ export const useAdminAuthStore = defineStore('adminAuth', {
       if (this.isSuper) {
         return true
       }
-      const required = parsePermissionKey(permission)
-      return this.permissions.some((item) => {
-        const granted = parsePermissionKey(item)
-        const methodMatch = granted.action === '*' || granted.action === required.action
-        if (!methodMatch) {
-          return false
-        }
-        return matchObject(required.object, granted.object)
-      })
+      return isPermissionGranted(this.permissions, permission)
     },
 
     clearAuthzCache() {

@@ -177,6 +177,56 @@ func TestRevealNeedsPermissionAndReasonAndLeavesLog(t *testing.T) {
 	})
 }
 
+func TestWildcardRolesCannotRevealOrReadProofs(t *testing.T) {
+	forEachDatabase(t, func(t *testing.T, f *fixture) {
+		root := f.superAdmin(t, "admin")
+		item := f.submitted(t, f.supplier(t, root, "alpha"), "acct1")
+		reveal := itemPath("/admin/supply", item, "/reveal")
+		proof := fmt.Sprintf("/admin/supply/payment-proofs/%.0f", item["payment_proof_id"])
+		reason := map[string]any{"reason": "核对"}
+		canReveal := func(token string) bool {
+			body := f.call(t, token, http.MethodPost, reveal, reason)
+			require.Equal(t, body.StatusCode == 0, strings.Contains(body.raw, "acct1-Secret-Pa55"), body.raw)
+			return body.StatusCode == 0
+		}
+		canReadProof := func(token string) bool {
+			return strings.Contains(f.call(t, token, http.MethodGet, proof, nil).raw, proofMarker)
+		}
+
+		for i, policy := range [][2]string{
+			{"/admin/*", "*"}, {"/*", "*"}, {"/admin/supply/*", "*"},
+			{"/admin/supply/items/*", "POST"}, {"/admin/supply/items/:id/:action", "POST"}, {"/admin/supply/payment-proofs/*", "GET"},
+		} {
+			role := fmt.Sprintf("wildcard_%d", i)
+			require.NoError(t, f.c.AuthzService.GrantRolePolicy(role, policy[0], policy[1]))
+			token := f.admin(t, role, false, role)
+			require.False(t, canReveal(token), policy)
+			require.False(t, canReadProof(token), policy)
+			if i == 0 {
+				// 通配角色的其他权限不受影响。
+				require.Equal(t, 0, f.call(t, token, http.MethodGet, itemPath("/admin/supply", item, ""), nil).StatusCode)
+			}
+		}
+		require.Zero(t, f.count(t, "credential_access_logs"))
+
+		require.NoError(t, f.c.AuthzService.GrantRolePolicy("exact_reveal", "/admin/supply/items/:id/reveal", "POST"))
+		require.NoError(t, f.c.AuthzService.GrantRolePolicy("exact_proof", "/admin/supply/payment-proofs/:id", "GET"))
+		for _, access := range []struct {
+			role          string
+			reveal, proof bool
+		}{
+			{"readonly_auditor", false, false}, {"operations", false, true}, {"credential_viewer", true, false},
+			{"support", false, false}, {"integration", false, false}, {"finance", false, false}, {"system_admin", false, false},
+			{"exact_reveal", true, false}, {"exact_proof", false, true},
+		} {
+			token := f.admin(t, access.role, false, access.role)
+			require.Equal(t, access.reveal, canReveal(token), access.role)
+			require.Equal(t, access.proof, canReadProof(token), access.role)
+		}
+		require.EqualValues(t, 2, f.count(t, "credential_access_logs"))
+	})
+}
+
 func TestApprovalDoesNotCreateSellableStock(t *testing.T) {
 	forEachDatabase(t, func(t *testing.T, f *fixture) {
 		admin := f.superAdmin(t, "admin")
