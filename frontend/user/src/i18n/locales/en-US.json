@@ -1633,6 +1633,17 @@
       "tlPending": "Pending"
     }
   },
+  "accountDelivery": {
+    "warrantyTitle": "Warranty",
+    "warranty": "If the first login fails within 24 hours of delivery, contact support. Account bans after a successful login are not covered.",
+    "account": "{type} account {index} of {total}",
+    "loading": "Loading account credentials…",
+    "retry": "Retry",
+    "show": "Show",
+    "hide": "Hide",
+    "copy": "Copy",
+    "copyFailed": "Copy failed. Select the text and copy it manually"
+  },
   "supplierConsole": {
     "title": "Supplier console",
     "item": "Account",
@@ -1660,10 +1671,17 @@
     },
     "statuses": {
       "pending": "Pending review",
-      "approved": "Approved, not listed",
+      "approved": "Approved",
       "rejected": "Rejected",
       "withdrawn": "Withdrawn",
       "delisted": "Delisted"
+    },
+    "saleStatuses": {
+      "unlisted": "Not listed yet",
+      "on_sale": "On sale",
+      "reserved": "Ordered, awaiting payment or delivery",
+      "pending_delist": "Delisting pending",
+      "sold": "Sold"
     },
     "items": {
       "description": "Only accounts you submitted are shown. Details stay masked after submission.",
@@ -1713,7 +1731,9 @@
       "delistHint": "Approved accounts cannot be edited or withdrawn. You can only ask the platform to delist them.",
       "delistSubmit": "Send request",
       "delistPending": "Delist requested, waiting for the platform. Reason: {reason}",
-      "delistDismissed": "The platform declined your delist request: {reason}"
+      "delistDismissed": "The platform declined your delist request: {reason}",
+      "expiring": "Too close to expiry; delisted automatically",
+      "purged": "Credentials and payment proof were purged after the retention period"
     },
     "edit": {
       "title": "Edit",

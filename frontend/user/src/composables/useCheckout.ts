@@ -257,6 +257,10 @@ export function useCheckout() {
   const previewTotal = computed(() => preview.value?.total_amount ?? totalAmount.value)
   const checkoutItemCurrency = computed(() => previewCurrency.value)
 
+  const showAccountWarranty = computed(() =>
+    cartItems.value.some((item) => item.skuIsAccount) ||
+    (Array.isArray(preview.value?.items) && preview.value.items.some((item: any) => item?.is_account)))
+
   const previewItemsByKey = computed(() => {
     const map = new Map<string, any>()
     const items = Array.isArray(preview.value?.items) ? preview.value.items : []
@@ -1127,6 +1131,7 @@ export function useCheckout() {
     // mode / items
     isBuyNowMode,
     cartItems,
+    showAccountWarranty,
     totalItems,
     cartItemKey,
     checkoutItemImage,

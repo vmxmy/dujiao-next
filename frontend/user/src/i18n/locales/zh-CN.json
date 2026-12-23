@@ -1581,6 +1581,17 @@
       "tlPending": "待处理"
     }
   },
+  "accountDelivery": {
+    "warrantyTitle": "质保说明",
+    "warranty": "交付后 24 小时内首次登录失败可联系客服处理；登录成功后账号被封不在质保范围。",
+    "account": "{type} 账号 {index} / {total}",
+    "loading": "正在读取账号凭据…",
+    "retry": "重试",
+    "show": "显示",
+    "hide": "隐藏",
+    "copy": "复制",
+    "copyFailed": "复制失败，请手动选择内容复制"
+  },
   "supplierConsole": {
     "title": "供应商控制台",
     "item": "成品号",
@@ -1608,10 +1619,17 @@
     },
     "statuses": {
       "pending": "待审核",
-      "approved": "已通过，待上架",
+      "approved": "已通过",
       "rejected": "已驳回",
       "withdrawn": "已撤回",
       "delisted": "已下架"
+    },
+    "saleStatuses": {
+      "unlisted": "待上架",
+      "on_sale": "在售",
+      "reserved": "已被下单，等待付款或交付",
+      "pending_delist": "待下架",
+      "sold": "已售出"
     },
     "items": {
       "description": "只显示你提交的成品号。账号资料提交后只显示打码内容。",
@@ -1661,7 +1679,9 @@
       "delistHint": "审核通过后不能修改或撤回，只能申请下架，由平台处理。",
       "delistSubmit": "提交申请",
       "delistPending": "已申请下架，等待平台处理。原因：{reason}",
-      "delistDismissed": "平台驳回了下架申请：{reason}"
+      "delistDismissed": "平台驳回了下架申请：{reason}",
+      "expiring": "剩余期限不足，系统自动下架",
+      "purged": "凭据与付款凭证已超过保留期并清除"
     },
     "edit": {
       "title": "修改",

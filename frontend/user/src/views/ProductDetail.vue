@@ -166,6 +166,7 @@
             </div>
 
             <!-- 购买按钮：小屏滚出视野后由底部固定条接管 -->
+            <AccountWarrantyNotice v-if="showAccountWarranty" class="mt-6" />
             <div ref="purchaseActionsRef" class="mt-6 space-y-3">
               <Alert v-if="cannotPurchaseReason" variant="destructive">
                 <AlertDescription class="font-semibold">{{ cannotPurchaseReason }}</AlertDescription>
@@ -278,6 +279,7 @@
 </template>
 
 <script setup lang="ts">
+import AccountWarrantyNotice from '../components/shared/AccountWarrantyNotice.vue'
 import { computed, ref, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, Clock, Link2, Lock, Minus, Plus, RotateCw, ShoppingCart, Tag, UserPlus, Zap } from 'lucide-vue-next'
@@ -324,7 +326,7 @@ const {
   hasPromotionRules, getPromotionRules,
   formatPromotionRule, formatWholesaleTier, formatRelatedPostDate, normalizeSkuId,
   loading, product, relatedPosts, currentImage, selectedSkuId, quantity, purchaseWarning,
-  activeSkus, selectedSku,
+  activeSkus, selectedSku, showAccountWarranty,
   selectedSkuMemberPrice, hasMemberPrice,
   hasSelectedSkuWholesalePrice, selectedSkuWholesaleFinalIsMember, selectedSkuWholesaleFinalPrice,
   selectedSkuWholesaleRules,

@@ -343,6 +343,8 @@
               </div>
             </div>
 
+            <AccountWarrantyNotice v-if="showAccountWarranty" class="mb-4" />
+
             <!-- 购买操作区 -->
             <div ref="purchaseActionsRef" class="space-y-2.5">
               <Alert v-if="cannotPurchaseReason" variant="destructive">
@@ -452,6 +454,7 @@
 </template>
 
 <script setup lang="ts">
+import AccountWarrantyNotice from '../../components/shared/AccountWarrantyNotice.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -508,7 +511,7 @@ const {
   hasPromotionRules, getPromotionRules,
   formatPromotionRule, formatWholesaleTier, formatRelatedPostDate, normalizeSkuId,
   loading, product, relatedPosts, currentImage, selectedSkuId, quantity, purchaseWarning,
-  activeSkus, selectedSku,
+  activeSkus, selectedSku, showAccountWarranty,
   selectedSkuMemberPrice, hasMemberPrice,
   hasSelectedSkuWholesalePrice, selectedSkuWholesaleFinalIsMember, selectedSkuWholesaleFinalPrice,
   selectedSkuWholesaleRules,
