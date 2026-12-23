@@ -6,6 +6,7 @@ import { captureAffiliateFromRoute } from '../utils/affiliate'
 import { templateView } from '../templates/registry'
 import { GOOGLE_REDIRECT_FRONTEND_CALLBACK_PATH } from '../utils/googleRedirect'
 import { waitForListScrollSignal } from '../utils/listScrollSignal'
+import { loginPathFor } from '../utils/loginPath'
 
 type RouteComponentLoader = () => Promise<unknown>
 
@@ -18,6 +19,7 @@ const paymentViewLoader: RouteComponentLoader = () => import('../views/Payment.v
 const blogViewLoader: RouteComponentLoader = () => import('../views/Blog.vue')
 const noticeViewLoader: RouteComponentLoader = () => import('../views/Notice.vue')
 const loginViewLoader: RouteComponentLoader = () => import('../views/auth/Login.vue')
+const supplierLayoutLoader: RouteComponentLoader = () => import('../views/supplier/SupplierConsoleLayout.vue')
 const resellerLayoutLoader: RouteComponentLoader = () => import('../views/reseller/ResellerConsoleLayout.vue')
 
 const routeWarmupLoaders: RouteComponentLoader[] = [
@@ -247,6 +249,23 @@ const router = createRouter({
             ],
         },
         {
+            path: '/supplier/login',
+            name: 'supplier-login',
+            component: () => import('../views/supplier/SupplierLogin.vue'),
+            meta: { supplierConsole: true }
+        },
+        {
+            path: '/supplier',
+            component: supplierLayoutLoader,
+            meta: { requiresUserAuth: true, supplierConsole: true },
+            children: [
+                { path: '', name: 'supplier-items', component: () => import('../views/supplier/SupplierItems.vue') },
+                { path: 'items/:id(\\d+)', name: 'supplier-item-detail', component: () => import('../views/supplier/SupplierItemDetail.vue') },
+                { path: 'submit', name: 'supplier-submit', component: () => import('../views/supplier/SupplierSubmit.vue') },
+                { path: 'batches', name: 'supplier-batches', component: () => import('../views/supplier/SupplierBatches.vue') },
+            ],
+        },
+        {
             path: '/orders/:order_no',
             name: 'order-detail',
             component: templateView('OrderDetail', () => import('../views/OrderDetail.vue')),
@@ -347,10 +366,14 @@ router.beforeEach(async (to, _from, next) => {
         await appStore.loadConfig()
     }
 
-    if (to.meta.requiresUserAuth) {
+    if (to.meta.supplierConsole && appStore.isResellerTenant) {
+        next('/')
+    } else if (to.name === 'supplier-login' && userAuthStore.isAuthenticated) {
+        next('/supplier')
+    } else if (to.meta.requiresUserAuth) {
         if (!userAuthStore.isAuthenticated) {
             const redirect = encodeURIComponent(to.fullPath)
-            next(`/auth/login?redirect=${redirect}`)
+            next(`${loginPathFor(to.path)}?redirect=${redirect}`)
         } else if (to.meta.resellerConsole && !appStore.canAccessResellerConsole) {
             next('/me/orders')
         } else {

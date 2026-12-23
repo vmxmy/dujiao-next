@@ -1633,6 +1633,99 @@
       "tlPending": "Pending"
     }
   },
+  "supplierConsole": {
+    "title": "Supplier console",
+    "item": "Account",
+    "batch": "Batch",
+    "noAccess": "Supplier console unavailable",
+    "switchAccount": "Sign in with another account",
+    "login": {
+      "title": "Supplier sign-in",
+      "subtitle": "Sign in to manage your batches and review results.",
+      "accessHint": "Supplier access is granted by the platform. Contact us if you do not have it yet."
+    },
+    "nav": {
+      "items": "My accounts",
+      "submit": "Submit supply",
+      "batches": "Batches"
+    },
+    "fields": {
+      "login_account": "Login account",
+      "spec": "Product spec",
+      "supply_price": "Supply price",
+      "payment_proof": "Payment proof",
+      "status": "Status",
+      "reason": "Reason",
+      "created_at": "Submitted"
+    },
+    "statuses": {
+      "pending": "Pending review",
+      "approved": "Approved, not listed",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn",
+      "delisted": "Delisted"
+    },
+    "items": {
+      "description": "Only accounts you submitted are shown. Details stay masked after submission.",
+      "allStatuses": "All statuses",
+      "clearBatch": "Clear batch filter",
+      "empty": "No accounts",
+      "detail": "Details",
+      "delistRequested": "Delist requested"
+    },
+    "batches": {
+      "description": "Each submission is one batch.",
+      "empty": "No batches",
+      "view": "View {count} accounts"
+    },
+    "submit": {
+      "description": "The platform reviews each account. You can edit or withdraw it until then.",
+      "noSpecs": "No specs are open for supply",
+      "noSpecsHint": "You can submit here once the platform opens a product spec.",
+      "specPlaceholder": "Select a product spec",
+      "mode": "Entry method",
+      "manual": "Single entry",
+      "csv": "CSV import",
+      "priceHint": "The price you charge the platform; above 0 with up to two decimals",
+      "proofHint": "JPG, PNG, WebP or PDF, up to 5 MB. One per account.",
+      "chooseFile": "Choose file",
+      "chooseFiles": "Choose files",
+      "noFile": "No file chosen",
+      "fileCount": "{count} files chosen",
+      "stepTemplate": "Download the template and add one account per row, 200 at most.",
+      "stepProofs": "Choose the payment proof of every account; file names must match the “Payment proof file name” column.",
+      "stepFile": "Choose the completed CSV file, UTF-8 encoded, up to 1 MB.",
+      "downloadTemplate": "Download template",
+      "errorTitle": "{count} problems to fix; nothing was submitted",
+      "errorRow": "Row {row}",
+      "declaration": "I confirm these accounts come from a lawful source, involve no stolen accounts or cards, and I will hand over full control of the primary email, auxiliary email and forwarding aliases to the platform.",
+      "uploading": "Uploading proofs {done}/{total}",
+      "submit": "Submit for review",
+      "submitted": "Submitted for review"
+    },
+    "detail": {
+      "maskedHint": "Details stay masked after submission to protect the account.",
+      "viewProof": "View proof",
+      "openProof": "Open the PDF proof",
+      "withdraw": "Withdraw",
+      "withdrawConfirm": "A withdrawn account must be submitted again. Withdraw it?",
+      "delistTitle": "Request delisting",
+      "delistHint": "Approved accounts cannot be edited or withdrawn. You can only ask the platform to delist them.",
+      "delistSubmit": "Send request",
+      "delistPending": "Delist requested, waiting for the platform. Reason: {reason}",
+      "delistDismissed": "The platform declined your delist request: {reason}"
+    },
+    "edit": {
+      "title": "Edit",
+      "hint": "Fill in only what you want to change; blank fields stay as they are.",
+      "current": "Current: {value}",
+      "clear": "Clear this field",
+      "replaceProof": "Replace the payment proof",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saved": "Saved"
+    }
+  },
   "orders": {
     "title": "My Orders",
     "subtitle": "Check order status and payment",

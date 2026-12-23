@@ -18,23 +18,24 @@ func DeriveKey(secret string) []byte {
 
 // Encrypt AES-256-GCM 加密，返回 hex 编码的密文
 func Encrypt(key []byte, plaintext string) (string, error) {
-	block, err := aes.NewCipher(key)
+	ciphertext, err := EncryptBytes(key, []byte(plaintext))
 	if err != nil {
-		return "", fmt.Errorf("create cipher: %w", err)
+		return "", err
 	}
+	return hex.EncodeToString(ciphertext), nil
+}
 
-	gcm, err := cipher.NewGCM(block)
+// EncryptBytes AES-256-GCM 加密二进制内容，返回 nonce 与密文的拼接
+func EncryptBytes(key, plaintext []byte) ([]byte, error) {
+	gcm, err := newGCM(key)
 	if err != nil {
-		return "", fmt.Errorf("create gcm: %w", err)
+		return nil, err
 	}
-
 	nonce := make([]byte, gcm.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", fmt.Errorf("generate nonce: %w", err)
+		return nil, fmt.Errorf("generate nonce: %w", err)
 	}
-
-	ciphertext := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
-	return hex.EncodeToString(ciphertext), nil
+	return gcm.Seal(nonce, nonce, plaintext, nil), nil
 }
 
 // Decrypt AES-256-GCM 解密，输入 hex 编码的密文
@@ -43,27 +44,38 @@ func Decrypt(key []byte, ciphertextHex string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("decode hex: %w", err)
 	}
-
-	block, err := aes.NewCipher(key)
+	plaintext, err := DecryptBytes(key, ciphertext)
 	if err != nil {
-		return "", fmt.Errorf("create cipher: %w", err)
+		return "", err
 	}
+	return string(plaintext), nil
+}
 
-	gcm, err := cipher.NewGCM(block)
+// DecryptBytes 解密 EncryptBytes 的输出
+func DecryptBytes(key, ciphertext []byte) ([]byte, error) {
+	gcm, err := newGCM(key)
 	if err != nil {
-		return "", fmt.Errorf("create gcm: %w", err)
+		return nil, err
 	}
-
 	nonceSize := gcm.NonceSize()
 	if len(ciphertext) < nonceSize {
-		return "", fmt.Errorf("ciphertext too short")
+		return nil, fmt.Errorf("ciphertext too short")
 	}
-
-	nonce, ciphertext := ciphertext[:nonceSize], ciphertext[nonceSize:]
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	plaintext, err := gcm.Open(nil, ciphertext[:nonceSize], ciphertext[nonceSize:], nil)
 	if err != nil {
-		return "", fmt.Errorf("decrypt: %w", err)
+		return nil, fmt.Errorf("decrypt: %w", err)
 	}
+	return plaintext, nil
+}
 
-	return string(plaintext), nil
+func newGCM(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("create cipher: %w", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("create gcm: %w", err)
+	}
+	return gcm, nil
 }

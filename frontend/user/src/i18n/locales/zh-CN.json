@@ -1581,6 +1581,99 @@
       "tlPending": "待处理"
     }
   },
+  "supplierConsole": {
+    "title": "供应商控制台",
+    "item": "成品号",
+    "batch": "供货批次",
+    "noAccess": "无法使用供应商控制台",
+    "switchAccount": "换一个账号登录",
+    "login": {
+      "title": "供应商登录",
+      "subtitle": "登录后管理你的供货批次与审核结果。",
+      "accessHint": "供应商身份由平台开通。还没有开通请联系平台。"
+    },
+    "nav": {
+      "items": "我的成品号",
+      "submit": "提交供货",
+      "batches": "供货批次"
+    },
+    "fields": {
+      "login_account": "登录账号",
+      "spec": "商品规格",
+      "supply_price": "供货价",
+      "payment_proof": "付款凭证",
+      "status": "状态",
+      "reason": "原因",
+      "created_at": "提交时间"
+    },
+    "statuses": {
+      "pending": "待审核",
+      "approved": "已通过，待上架",
+      "rejected": "已驳回",
+      "withdrawn": "已撤回",
+      "delisted": "已下架"
+    },
+    "items": {
+      "description": "只显示你提交的成品号。账号资料提交后只显示打码内容。",
+      "allStatuses": "全部状态",
+      "clearBatch": "取消批次筛选",
+      "empty": "没有成品号",
+      "detail": "详情",
+      "delistRequested": "已申请下架，等待处理"
+    },
+    "batches": {
+      "description": "每次提交是一个批次。",
+      "empty": "没有供货批次",
+      "view": "查看 {count} 个号"
+    },
+    "submit": {
+      "description": "提交后由平台逐个审核。审核前可以修改或撤回。",
+      "noSpecs": "平台暂未开放供货",
+      "noSpecsHint": "平台开放商品规格后，才能在这里提交。",
+      "specPlaceholder": "选择商品规格",
+      "mode": "录入方式",
+      "manual": "单个录入",
+      "csv": "表格导入",
+      "priceHint": "你给平台的供货价，必须大于 0，最多两位小数",
+      "proofHint": "JPG、PNG、WebP 或 PDF，不超过 5 MB。每个号一份，不能共用。",
+      "chooseFile": "选择文件",
+      "chooseFiles": "选择多个文件",
+      "noFile": "未选择文件",
+      "fileCount": "已选 {count} 个文件",
+      "stepTemplate": "下载模板，每行填一个号，一次最多 200 个。",
+      "stepProofs": "选择每个号的付款凭证，文件名要与表格「付款凭证文件名」一列相同。",
+      "stepFile": "选择填好的 CSV 文件，UTF-8 编码，不超过 1 MB。",
+      "downloadTemplate": "下载模板",
+      "errorTitle": "有 {count} 处需要修正，本次没有提交任何成品号",
+      "errorRow": "第 {row} 行",
+      "declaration": "我确认这些账号来源合法，不涉及盗号或盗刷，并会把主邮箱、辅助邮箱和转发别名的全部控制权移交给平台。",
+      "uploading": "正在上传凭证 {done}/{total}",
+      "submit": "提交审核",
+      "submitted": "已提交，等待审核"
+    },
+    "detail": {
+      "maskedHint": "为保护账号，提交后只显示打码内容。",
+      "viewProof": "查看凭证",
+      "openProof": "打开 PDF 凭证",
+      "withdraw": "撤回",
+      "withdrawConfirm": "撤回后不能恢复，需要重新提交。确定撤回？",
+      "delistTitle": "申请下架",
+      "delistHint": "审核通过后不能修改或撤回，只能申请下架，由平台处理。",
+      "delistSubmit": "提交申请",
+      "delistPending": "已申请下架，等待平台处理。原因：{reason}",
+      "delistDismissed": "平台驳回了下架申请：{reason}"
+    },
+    "edit": {
+      "title": "修改",
+      "hint": "只填写要修改的内容，留空表示保持不变。",
+      "current": "当前：{value}",
+      "clear": "清空此项",
+      "replaceProof": "更换付款凭证",
+      "cancel": "取消",
+      "save": "保存",
+      "saved": "已保存"
+    }
+  },
   "orders": {
     "title": "我的订单",
     "subtitle": "查看订单状态与支付进度",

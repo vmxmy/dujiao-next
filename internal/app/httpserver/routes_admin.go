@@ -37,6 +37,7 @@ import (
 	resellertransport "github.com/dujiao-next/internal/modules/reseller/transport/http/admin"
 	settingstransport "github.com/dujiao-next/internal/modules/settings/transport/http"
 	siteconnectiontransport "github.com/dujiao-next/internal/modules/siteconnection/transport/http"
+	supplytransport "github.com/dujiao-next/internal/modules/supply/transport/http"
 	broadcasthttp "github.com/dujiao-next/internal/modules/telegram/broadcast/transport/http"
 	uploadtransport "github.com/dujiao-next/internal/modules/upload/transport/http"
 	wallettransport "github.com/dujiao-next/internal/modules/wallet/transport/http"
@@ -197,6 +198,9 @@ func registerAdminRoutes(
 
 	// 卡台 CDK 导入与自动补货
 	zovocardtransport.RegisterAdminRoutes(authorized, zovocardtransport.NewAdminHandler(c.ZovoCardService))
+
+	// 供应商、成品号录入与审核
+	supplytransport.RegisterAdminRoutes(authorized, supplytransport.NewAdminHandler(c.SupplyService))
 
 	// 商品映射管理
 	mappinghttp.RegisterAdminRoutes(authorized, adminCatalogProductMappingHandler)

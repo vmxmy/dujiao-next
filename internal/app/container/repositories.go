@@ -32,6 +32,7 @@ import (
 	resellergormstore "github.com/dujiao-next/internal/modules/reseller/infrastructure/gormstore"
 	settingsstore "github.com/dujiao-next/internal/modules/settings/infrastructure/gormstore"
 	siteconnectiongormstore "github.com/dujiao-next/internal/modules/siteconnection/infrastructure/gormstore"
+	supplygormstore "github.com/dujiao-next/internal/modules/supply/infrastructure/gormstore"
 	broadcaststore "github.com/dujiao-next/internal/modules/telegram/broadcast/infrastructure/gormstore"
 	walletgormstore "github.com/dujiao-next/internal/modules/wallet/infrastructure/gormstore"
 	zovocardgormstore "github.com/dujiao-next/internal/modules/zovocard/infrastructure/gormstore"
@@ -79,6 +80,7 @@ func (c *Container) initRepositories() error {
 	c.ZovoCardJobRepo = zovocardgormstore.NewJobStore(db)
 	c.ZovoCardImportedRepo = zovocardgormstore.NewImportedCDKStore(db)
 	c.ZovoCardReconcileRepo = zovocardgormstore.NewReconcileStateStore(db)
+	c.SupplyStore = supplygormstore.New(db)
 	c.ProductMappingRepo = mappinggormstore.NewMappingStore(db)
 	c.SKUMappingRepo = mappinggormstore.NewSKUMappingStore(db)
 	c.ProcurementOrderRepo = procurementgormstore.New(db)

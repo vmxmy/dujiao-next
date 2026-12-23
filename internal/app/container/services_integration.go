@@ -36,6 +36,7 @@ import (
 	reconciliationqueue "github.com/dujiao-next/internal/modules/reconciliation/infrastructure/queueadapter"
 	reconciliationupstream "github.com/dujiao-next/internal/modules/reconciliation/infrastructure/upstreamreader"
 	siteconnectionapp "github.com/dujiao-next/internal/modules/siteconnection/application"
+	supplyapp "github.com/dujiao-next/internal/modules/supply/application"
 	broadcastapp "github.com/dujiao-next/internal/modules/telegram/broadcast/application"
 	notifyapp "github.com/dujiao-next/internal/modules/telegram/notify/application"
 	notifybotapi "github.com/dujiao-next/internal/modules/telegram/notify/infrastructure/botapi"
@@ -106,6 +107,18 @@ func (c *Container) initIntegrationServices() {
 		panic(err)
 	}
 	c.ZovoCardService = zovoCardService
+	supplyService, err := supplyapp.NewService(supplyapp.Dependencies{
+		Store:        c.SupplyStore,
+		Products:     c.ProductRepo,
+		SKUs:         c.ProductSKURepo,
+		Users:        c.UserStore,
+		AppSecretKey: c.Config.App.SecretKey,
+	})
+	if err != nil {
+		logger.Errorw("provider_init_supply_failed", "error", err)
+		panic(err)
+	}
+	c.SupplyService = supplyService
 	c.OrderService.SetProductMappingService(c.ProductMappingService)
 	var downstreamQueue downstreamcallbackcontract.CallbackQueue
 	if c.QueueClient != nil {

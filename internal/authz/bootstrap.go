@@ -100,6 +100,38 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/post-categories/:id", Action: "PUT"},
 				{Object: "/admin/post-categories/:id", Action: "DELETE"},
 				{Object: "/admin/post-categories/:id/status", Action: "PATCH"},
+				// 供应商、成品号录入与审核。查看凭据原文不在这里，见 credential_viewer。
+				{Object: "/admin/supply/account-types", Action: "GET"},
+				{Object: "/admin/supply/suppliers", Action: "*"},
+				{Object: "/admin/supply/suppliers/:id", Action: "PUT"},
+				{Object: "/admin/supply/suppliers/:id/disable", Action: "POST"},
+				{Object: "/admin/supply/suppliers/:id/enable", Action: "POST"},
+				{Object: "/admin/supply/specs", Action: "*"},
+				{Object: "/admin/supply/specs/:id", Action: "PUT"},
+				{Object: "/admin/supply/specs/:id/import-template", Action: "GET"},
+				{Object: "/admin/supply/batches", Action: "*"},
+				{Object: "/admin/supply/batches/import", Action: "POST"},
+				{Object: "/admin/supply/batches/:id/delist", Action: "POST"},
+				{Object: "/admin/supply/items", Action: "GET"},
+				{Object: "/admin/supply/items/:id", Action: "*"},
+				{Object: "/admin/supply/items/:id/withdraw", Action: "POST"},
+				{Object: "/admin/supply/items/:id/approve", Action: "POST"},
+				{Object: "/admin/supply/items/:id/reject", Action: "POST"},
+				{Object: "/admin/supply/items/:id/delist", Action: "POST"},
+				{Object: "/admin/supply/items/:id/dismiss-delist-request", Action: "POST"},
+				{Object: "/admin/supply/payment-proofs", Action: "POST"},
+				{Object: "/admin/supply/payment-proofs/:id", Action: "GET"},
+			},
+			Immutable: true,
+		},
+		{
+			// 查看成品号凭据原文是单独授予的权限，不随运营角色发放。
+			Role:     "credential_viewer",
+			Inherits: []string{"readonly_auditor"},
+			Policies: []Policy{
+				{Object: "/admin/supply/items", Action: "GET"},
+				{Object: "/admin/supply/items/:id", Action: "GET"},
+				{Object: "/admin/supply/items/:id/reveal", Action: "POST"},
 			},
 			Immutable: true,
 		},
@@ -286,6 +318,7 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/authz/policies", Action: "*"},
 				{Object: "/admin/authz/permissions/catalog", Action: "GET"},
 				{Object: "/admin/authz/audit-logs", Action: "GET"},
+				{Object: "/admin/supply/access-logs", Action: "GET"}, // 成品号凭据查看记录
 				// 系统信息与版本检测
 				{Object: "/admin/system/version/check", Action: "GET"},
 				// 一键升级（下载替换二进制 / 回滚 / 重启进程）

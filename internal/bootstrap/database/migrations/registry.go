@@ -37,6 +37,7 @@ import (
 	resellerstore "github.com/dujiao-next/internal/modules/reseller/infrastructure/gormstore"
 	settingsstore "github.com/dujiao-next/internal/modules/settings/infrastructure/gormstore"
 	siteconnectiondomain "github.com/dujiao-next/internal/modules/siteconnection/domain"
+	supplystore "github.com/dujiao-next/internal/modules/supply/infrastructure/gormstore"
 	broadcastdomain "github.com/dujiao-next/internal/modules/telegram/broadcast/domain"
 	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
 	zovocarddomain "github.com/dujiao-next/internal/modules/zovocard/domain"
@@ -116,6 +117,9 @@ func AutoMigrate() error {
 		return err
 	}
 	if err := resellerstore.Migrate(db); err != nil {
+		return err
+	}
+	if err := supplystore.Migrate(db); err != nil {
 		return err
 	}
 	if err := migrateCartSKUUniqueIndex(); err != nil {

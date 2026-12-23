@@ -1633,6 +1633,99 @@
       "tlPending": "待處理"
     }
   },
+  "supplierConsole": {
+    "title": "供應商控制台",
+    "item": "成品號",
+    "batch": "供貨批次",
+    "noAccess": "無法使用供應商控制台",
+    "switchAccount": "換一個帳號登入",
+    "login": {
+      "title": "供應商登入",
+      "subtitle": "登入後管理你的供貨批次與審核結果。",
+      "accessHint": "供應商身分由平台開通。還沒有開通請聯絡平台。"
+    },
+    "nav": {
+      "items": "我的成品號",
+      "submit": "提交供貨",
+      "batches": "供貨批次"
+    },
+    "fields": {
+      "login_account": "登入帳號",
+      "spec": "商品規格",
+      "supply_price": "供貨價",
+      "payment_proof": "付款憑證",
+      "status": "狀態",
+      "reason": "原因",
+      "created_at": "提交時間"
+    },
+    "statuses": {
+      "pending": "待審核",
+      "approved": "已通過，待上架",
+      "rejected": "已駁回",
+      "withdrawn": "已撤回",
+      "delisted": "已下架"
+    },
+    "items": {
+      "description": "只顯示你提交的成品號。帳號資料提交後只顯示打碼內容。",
+      "allStatuses": "全部狀態",
+      "clearBatch": "取消批次篩選",
+      "empty": "沒有成品號",
+      "detail": "詳情",
+      "delistRequested": "已申請下架，等待處理"
+    },
+    "batches": {
+      "description": "每次提交是一個批次。",
+      "empty": "沒有供貨批次",
+      "view": "查看 {count} 個號"
+    },
+    "submit": {
+      "description": "提交後由平台逐個審核。審核前可以修改或撤回。",
+      "noSpecs": "平台暫未開放供貨",
+      "noSpecsHint": "平台開放商品規格後，才能在這裡提交。",
+      "specPlaceholder": "選擇商品規格",
+      "mode": "錄入方式",
+      "manual": "單個錄入",
+      "csv": "表格匯入",
+      "priceHint": "你給平台的供貨價，必須大於 0，最多兩位小數",
+      "proofHint": "JPG、PNG、WebP 或 PDF，不超過 5 MB。每個號一份，不能共用。",
+      "chooseFile": "選擇檔案",
+      "chooseFiles": "選擇多個檔案",
+      "noFile": "未選擇檔案",
+      "fileCount": "已選 {count} 個檔案",
+      "stepTemplate": "下載範本，每行填一個號，一次最多 200 個。",
+      "stepProofs": "選擇每個號的付款憑證，檔名要與表格「付款憑證檔名」一欄相同。",
+      "stepFile": "選擇填好的 CSV 檔案，UTF-8 編碼，不超過 1 MB。",
+      "downloadTemplate": "下載範本",
+      "errorTitle": "有 {count} 處需要修正，本次沒有提交任何成品號",
+      "errorRow": "第 {row} 行",
+      "declaration": "我確認這些帳號來源合法，不涉及盜號或盜刷，並會把主信箱、輔助信箱和轉寄別名的全部控制權移交給平台。",
+      "uploading": "正在上傳憑證 {done}/{total}",
+      "submit": "提交審核",
+      "submitted": "已提交，等待審核"
+    },
+    "detail": {
+      "maskedHint": "為保護帳號，提交後只顯示打碼內容。",
+      "viewProof": "查看憑證",
+      "openProof": "開啟 PDF 憑證",
+      "withdraw": "撤回",
+      "withdrawConfirm": "撤回後不能恢復，需要重新提交。確定撤回？",
+      "delistTitle": "申請下架",
+      "delistHint": "審核通過後不能修改或撤回，只能申請下架，由平台處理。",
+      "delistSubmit": "提交申請",
+      "delistPending": "已申請下架，等待平台處理。原因：{reason}",
+      "delistDismissed": "平台駁回了下架申請：{reason}"
+    },
+    "edit": {
+      "title": "修改",
+      "hint": "只填寫要修改的內容，留空表示保持不變。",
+      "current": "目前：{value}",
+      "clear": "清空此項",
+      "replaceProof": "更換付款憑證",
+      "cancel": "取消",
+      "save": "儲存",
+      "saved": "已儲存"
+    }
+  },
   "orders": {
     "title": "我的訂單",
     "subtitle": "查看訂單狀態與支付進度",
