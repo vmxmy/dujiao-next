@@ -111,7 +111,8 @@ func TestPayablesAccrueOnlyForAccountsPastWarranty(t *testing.T) {
 		require.Len(t, f.payables(t, alpha), 2, "供应商之间看不到彼此的应结")
 
 		raw := f.call(t, alpha.token, http.MethodGet, "/supplier/payables", nil).raw
-		for _, hidden := range []string{"order", "guest@example.com", "777", "delivery_id", "DJ20"} {
+		requireNoSalePrice(t, raw)
+		for _, hidden := range []string{"order", "guest@example.com", "delivery_id", "DJ20"} {
 			require.NotContains(t, raw, hidden)
 		}
 		require.Equal(t, 403, f.call(t, f.user(t, "plain@example.com"), http.MethodGet, "/supplier/payables", nil).StatusCode)

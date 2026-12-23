@@ -41,6 +41,9 @@ const proofMarker = "PROOF-PLAINTEXT-MARKER"
 // mainHost 是主站域名；分销子站测试使用其他域名。
 const mainHost = "main.example.test"
 
+// salePrice 是测试商品的售价，与供货价不同，用来确认供应商看不到售价。
+const salePrice = 777
+
 type fixture struct {
 	db      *gorm.DB
 	c       *container.Container
@@ -100,13 +103,13 @@ func newFixture(t *testing.T, driver, dsn string, maxOpenConns int) *fixture {
 	require.NoError(t, db.Create(&category).Error)
 	f.product = productdomain.Product{
 		CategoryID: category.ID, Slug: "claude-account", TitleJSON: jsonmap.JSON{"zh-CN": "Claude 成品号"},
-		PriceAmount: money.FromDecimal(decimal.NewFromInt(777)), FulfillmentType: constants.FulfillmentTypeAuto, IsActive: true,
+		PriceAmount: money.FromDecimal(decimal.NewFromInt(salePrice)), FulfillmentType: constants.FulfillmentTypeAuto, IsActive: true,
 		PurchaseType: constants.ProductPurchaseGuest,
 	}
 	require.NoError(t, db.Create(&f.product).Error)
 	f.sku = productdomain.ProductSKU{
 		ProductID: f.product.ID, SKUCode: "INTERNAL-CODE", SpecValuesJSON: jsonmap.JSON{"zh-CN": "Pro 月付"},
-		PriceAmount: money.FromDecimal(decimal.NewFromInt(777)), IsActive: true,
+		PriceAmount: money.FromDecimal(decimal.NewFromInt(salePrice)), IsActive: true,
 	}
 	require.NoError(t, db.Create(&f.sku).Error)
 
@@ -316,4 +319,37 @@ func (f *fixture) migrate() error {
 	gormdb.DB = f.db
 	defer func() { gormdb.DB = original }()
 	return migrations.AutoMigrate()
+}
+
+// requireNoSalePrice 逐个字段检查响应：供货价以外不能有价格字段，任何字段的值也不能等于售价。
+// 按值比较而不是搜索整段文本，时间戳里碰巧出现的数字不会误报。
+func requireNoSalePrice(t *testing.T, raw string) {
+	t.Helper()
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	var body any
+	require.NoError(t, decoder.Decode(&body), raw)
+	require.Empty(t, salePriceFields("", body), raw)
+}
+
+func salePriceFields(path string, value any) []string {
+	var found []string
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, child := range typed {
+			if strings.Contains(key, "price") && key != "supply_price" {
+				found = append(found, path+"."+key)
+			}
+			found = append(found, salePriceFields(path+"."+key, child)...)
+		}
+	case []any:
+		for i, child := range typed {
+			found = append(found, salePriceFields(fmt.Sprintf("%s[%d]", path, i), child)...)
+		}
+	case string, json.Number, float64:
+		if amount, err := decimal.NewFromString(fmt.Sprint(typed)); err == nil && amount.Equal(decimal.NewFromInt(salePrice)) {
+			found = append(found, path)
+		}
+	}
+	return found
 }

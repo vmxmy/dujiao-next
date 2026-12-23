@@ -136,7 +136,8 @@ func TestCredentialsAppearNowhereElse(t *testing.T) {
 		sold := outlets["供应商成品号列表"].list(t)
 		require.Len(t, sold, 1)
 		require.Equal(t, "sold", sold[0]["sale_status"])
-		for _, private := range []string{order.OrderNo, child.OrderNo, "buyer@example.com", "777", "order_id", "card_secret"} {
+		requireNoSalePrice(t, outlets["供应商成品号列表"].raw)
+		for _, private := range []string{order.OrderNo, child.OrderNo, "buyer@example.com", "order_id", "card_secret"} {
 			require.NotContains(t, outlets["供应商成品号列表"].raw, private)
 		}
 
