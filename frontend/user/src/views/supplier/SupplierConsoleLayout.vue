@@ -34,7 +34,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { FilePlus2, Layers, ListChecks, ShieldAlert } from 'lucide-vue-next'
+import { FilePlus2, Layers, ListChecks, ReceiptText, ShieldAlert } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { supplierAPI } from '../../api/supplier'
 import ResellerConsoleTopbar from '../../components/reseller-console/ResellerConsoleTopbar.vue'
@@ -56,6 +56,7 @@ const navGroups = computed(() => [
       { to: '/supplier', label: t('supplierConsole.nav.items'), icon: ListChecks },
       { to: '/supplier/submit', label: t('supplierConsole.nav.submit'), icon: FilePlus2 },
       { to: '/supplier/batches', label: t('supplierConsole.nav.batches'), icon: Layers },
+      { to: '/supplier/settlement', label: t('supplierConsole.nav.settlement'), icon: ReceiptText },
     ],
   },
 ])

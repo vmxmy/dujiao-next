@@ -1642,7 +1642,15 @@
     "show": "顯示",
     "hide": "隱藏",
     "copy": "複製",
-    "copyFailed": "複製失敗，請手動選取內容複製"
+    "copyFailed": "複製失敗，請手動選取內容複製",
+    "statuses": {
+      "replaced": "已更換",
+      "refunded": "已退款"
+    },
+    "closedHint": {
+      "replaced": "該帳號已更換，資料不再顯示。",
+      "refunded": "該帳號已退款，資料不再顯示。"
+    }
   },
   "supplierConsole": {
     "title": "供應商控制台",
@@ -1658,7 +1666,8 @@
     "nav": {
       "items": "我的成品號",
       "submit": "提交供貨",
-      "batches": "供貨批次"
+      "batches": "供貨批次",
+      "settlement": "應結與付款"
     },
     "fields": {
       "login_account": "登入帳號",
@@ -1744,6 +1753,47 @@
       "cancel": "取消",
       "save": "儲存",
       "saved": "已儲存"
+    },
+    "deliveryStatuses": {
+      "replaced": "已售出，保固內換號，不計入應結",
+      "refunded": "已售出，保固內退款，不計入應結"
+    },
+    "settlement": {
+      "description": "號售出並過 24 小時保固期後計入應結。保固內換號或退款的號不結算；平台承擔的退款不影響你的貨款。",
+      "payable": "未付應結",
+      "debt": "欠款",
+      "paid": "累計已付",
+      "payables": "應結明細",
+      "payments": "付款紀錄",
+      "noPayables": "沒有應結紀錄",
+      "noPayments": "還沒有付款紀錄",
+      "amount": "金額",
+      "createdAt": "產生時間",
+      "gross": "應結合計",
+      "offset": "抵扣欠款",
+      "method": "付款方式",
+      "paidAt": "付款時間",
+      "paidDone": "已付款",
+      "reversal": "沖正",
+      "reversed": "已沖正",
+      "statuses": {
+        "unpaid": "未付",
+        "paid": "已付",
+        "voided": "已作廢",
+        "owed": "已付，轉為欠款"
+      },
+      "causes": {
+        "after_sale": "保固內售後",
+        "violation": "違規"
+      },
+      "methods": {
+        "bank_transfer": "銀行轉帳",
+        "alipay": "支付寶",
+        "wechat": "微信",
+        "crypto": "加密貨幣",
+        "other": "其他",
+        "offset": "欠款抵扣"
+      }
     }
   },
   "orders": {

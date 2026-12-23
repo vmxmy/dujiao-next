@@ -9,7 +9,9 @@ export interface DeliveredField {
     sensitive: boolean
 }
 
+/** 已更换或已退款的号只有状态，fields 为空。 */
 export interface DeliveredAccount {
+    status: 'active' | 'replaced' | 'refunded'
     account_type: Record<string, string>
     fields: DeliveredField[]
 }

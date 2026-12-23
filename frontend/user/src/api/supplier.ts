@@ -38,6 +38,8 @@ export interface SupplierItem extends SupplierProductLabel {
     batch_id: number
     status: SupplierItemStatus
     sale_status: SupplierSaleStatus | ''
+    /** 售出后的结果；换号或质保退款的号不计入应结。 */
+    delivery_status: '' | 'active' | 'replaced' | 'refunded'
     purged_at: string | null
     revision: number
     masked_fields: Record<string, string>
@@ -75,6 +77,37 @@ export interface SupplierItemInput {
     payment_proof_id: number
 }
 
+export interface SupplierBalance {
+    payable: string
+    debt: string
+    paid: string
+}
+
+export type SupplierPayableStatus = 'unpaid' | 'paid' | 'voided' | 'owed'
+
+export interface SupplierPayable extends SupplierProductLabel {
+    id: number
+    item_id: number
+    login_account: string
+    amount: string
+    status: SupplierPayableStatus
+    cause: '' | 'after_sale' | 'violation'
+    reason: string
+    created_at: string
+}
+
+export interface SupplierPayment {
+    id: number
+    reverses_id: number | null
+    reversed: boolean
+    gross_amount: string
+    offset_amount: string
+    paid_amount: string
+    method: string
+    reference: string
+    paid_at: string
+}
+
 const formWithFile = (file: File) => {
     const form = new FormData()
     form.append('file', file)
@@ -100,5 +133,8 @@ export const supplierAPI = {
     withdrawItem: (id: number) => userApi.post(`/supplier/items/${id}/withdraw`),
     requestDelist: (id: number, reason: string) => userApi.post(`/supplier/items/${id}/delist-request`, { reason }),
     uploadProof: (file: File) => userApi.post('/supplier/payment-proofs', formWithFile(file)),
+    balance: () => userApi.get('/supplier/balance'),
+    payables: (params?: Record<string, unknown>) => userApi.get('/supplier/payables', { params }),
+    payments: (params?: Record<string, unknown>) => userApi.get('/supplier/payments', { params }),
     proof: (id: number) => userApi.get(`/supplier/payment-proofs/${id}`, { blob: true }),
 }

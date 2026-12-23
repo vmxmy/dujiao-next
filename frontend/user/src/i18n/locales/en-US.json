@@ -1642,7 +1642,15 @@
     "show": "Show",
     "hide": "Hide",
     "copy": "Copy",
-    "copyFailed": "Copy failed. Select the text and copy it manually"
+    "copyFailed": "Copy failed. Select the text and copy it manually",
+    "statuses": {
+      "replaced": "Replaced",
+      "refunded": "Refunded"
+    },
+    "closedHint": {
+      "replaced": "This account was replaced and its details are no longer shown.",
+      "refunded": "This account was refunded and its details are no longer shown."
+    }
   },
   "supplierConsole": {
     "title": "Supplier console",
@@ -1658,7 +1666,8 @@
     "nav": {
       "items": "My accounts",
       "submit": "Submit supply",
-      "batches": "Batches"
+      "batches": "Batches",
+      "settlement": "Settlement"
     },
     "fields": {
       "login_account": "Login account",
@@ -1744,6 +1753,47 @@
       "cancel": "Cancel",
       "save": "Save",
       "saved": "Saved"
+    },
+    "deliveryStatuses": {
+      "replaced": "Sold, replaced under warranty, not payable",
+      "refunded": "Sold, refunded under warranty, not payable"
+    },
+    "settlement": {
+      "description": "An account becomes payable once it is sold and past the 24-hour warranty. Accounts replaced or refunded under warranty are not settled. Refunds borne by the platform do not affect you.",
+      "payable": "Unpaid",
+      "debt": "Debt",
+      "paid": "Total paid",
+      "payables": "Payables",
+      "payments": "Payments",
+      "noPayables": "No payables yet",
+      "noPayments": "No payments yet",
+      "amount": "Amount",
+      "createdAt": "Created at",
+      "gross": "Payables total",
+      "offset": "Debt offset",
+      "method": "Method",
+      "paidAt": "Paid at",
+      "paidDone": "Paid",
+      "reversal": "Reversal",
+      "reversed": "Reversed",
+      "statuses": {
+        "unpaid": "Unpaid",
+        "paid": "Paid",
+        "voided": "Voided",
+        "owed": "Paid, now debt"
+      },
+      "causes": {
+        "after_sale": "Warranty after-sale",
+        "violation": "Violation"
+      },
+      "methods": {
+        "bank_transfer": "Bank transfer",
+        "alipay": "Alipay",
+        "wechat": "WeChat",
+        "crypto": "Crypto",
+        "other": "Other",
+        "offset": "Debt offset"
+      }
     }
   },
   "orders": {

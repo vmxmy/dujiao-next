@@ -11,8 +11,10 @@
     <section v-for="(account, index) in accounts" :key="index" class="rounded-xl border bg-card p-4">
       <h4 class="text-sm font-semibold text-foreground">
         {{ t('accountDelivery.account', { type: label(account.account_type), index: index + 1, total: accounts.length }) }}
+        <span v-if="account.status !== 'active'" class="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">{{ t(`accountDelivery.statuses.${account.status}`) }}</span>
       </h4>
-      <dl class="mt-2 divide-y text-sm">
+      <p v-if="account.status !== 'active'" class="mt-2 text-sm text-muted-foreground">{{ t(`accountDelivery.closedHint.${account.status}`) }}</p>
+      <dl v-else class="mt-2 divide-y text-sm">
         <div v-for="field in account.fields" :key="field.key" class="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[9rem_1fr_auto] sm:items-center sm:gap-3">
           <dt class="text-muted-foreground">{{ label(field.labels) }}</dt>
           <dd class="min-w-0 break-all font-mono text-[13px] text-foreground">
@@ -30,7 +32,7 @@
         </div>
       </dl>
     </section>
-    <AccountWarrantyNotice v-if="accounts.length" />
+    <AccountWarrantyNotice v-if="accounts.some((account) => account.status === 'active')" />
   </div>
 </template>
 

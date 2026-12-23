@@ -263,6 +263,7 @@ const router = createRouter({
                 { path: 'items/:id(\\d+)', name: 'supplier-item-detail', component: () => import('../views/supplier/SupplierItemDetail.vue') },
                 { path: 'submit', name: 'supplier-submit', component: () => import('../views/supplier/SupplierSubmit.vue') },
                 { path: 'batches', name: 'supplier-batches', component: () => import('../views/supplier/SupplierBatches.vue') },
+                { path: 'settlement', name: 'supplier-settlement', component: () => import('../views/supplier/SupplierSettlement.vue') },
             ],
         },
         {
