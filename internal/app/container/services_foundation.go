@@ -140,6 +140,8 @@ func (c *Container) initIdentityAndCatalogServices() {
 		PaymentChannels:   c.PaymentChannelStore,
 	})
 	c.ProductReadService = productServices.Read
+	c.ExternalCatalog = catalogproductbootstrap.NewExternalCatalog(c.ProductRepo, c.SupplyStore, c.CardSecretRepo, c.CategoryRepo)
+	c.ExternalProductReadService = c.ExternalCatalog.ReadService(c.CategoryRepo)
 	c.ProductAdminService = productServices.Admin
 	c.ProductWriteService = productServices.Write
 }

@@ -11,11 +11,13 @@ import (
 // IsActive 与 OnlyActive 都是上架状态条件，分工不同：OnlyActive 是公开侧强制的
 // 「必须上架」开关；IsActive 是后台可选的三态筛选，nil 不限、true 仅已上架、false 仅已下架。
 type ListFilter struct {
-	Page               int
-	PageSize           int
-	CategoryID         string
-	CategoryIDs        []uint
-	ExcludeProductIDs  []uint
+	Page              int
+	PageSize          int
+	CategoryID        string
+	CategoryIDs       []uint
+	ExcludeProductIDs []uint
+	// ExcludeSKUIDs 从结果中去掉这些 SKU；启用的 SKU 全部被去掉的商品不返回。
+	ExcludeSKUIDs      []uint
 	Search             string
 	FulfillmentType    string
 	StockStatus        string

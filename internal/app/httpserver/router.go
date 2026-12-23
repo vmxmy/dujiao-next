@@ -102,6 +102,8 @@ func SetupRouter(cfg *config.Config, c *container.Container) *gin.Engine {
 	)
 	publicCatalogHandler := catalogproductbootstrap.NewPublicHTTP(catalogproductbootstrap.PublicHTTPDependencies{
 		Products:     c.ProductReadService,
+		External:     c.ExternalProductReadService,
+		Accounts:     c.SupplyStore,
 		Hidden:       c.ResellerStore,
 		Pricer:       c.ResellerPricingResolver,
 		Promotions:   c.PromotionRepo,

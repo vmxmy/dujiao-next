@@ -68,6 +68,7 @@ func (v *publicProductView) toProductResp() productpresenter.Product {
 			StockQuantityHidden:  skuDisplay.QuantityHidden,
 			IsSoldOut:            skuStatus == constants.ProductStockStatusOutOfStock,
 			IsActive:             sv.IsActive,
+			IsAccount:            sv.IsAccount,
 			PromotionPriceAmount: sv.PromotionPriceAmount,
 			MemberPriceAmount:    sv.MemberPriceAmount,
 		})
