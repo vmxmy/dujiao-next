@@ -1,5 +1,6 @@
 import i18n from '../i18n'
 import { isPublicAuthEndpoint } from '../utils/authEndpoints'
+import { loginPathFor } from '../utils/loginPath'
 
 export const t = (key: string, params?: Record<string, any>) =>
     (params ? i18n.global.t(key, params) : i18n.global.t(key)) as string
@@ -140,7 +141,7 @@ function createClient(injectAuth: boolean) {
                     if (injectAuth && !isPublicAuthEndpoint(path)) {
                         localStorage.removeItem('user_token')
                         localStorage.removeItem('user_profile')
-                        window.location.href = '/auth/login'
+                        window.location.href = loginPathFor(window.location.pathname)
                     }
                 }
                 console.error('HTTP Error:', message)
@@ -157,7 +158,7 @@ function createClient(injectAuth: boolean) {
             if (status === 401 && injectAuth && !isPublicAuthEndpoint(path)) {
                 localStorage.removeItem('user_token')
                 localStorage.removeItem('user_profile')
-                window.location.href = '/auth/login'
+                window.location.href = loginPathFor(window.location.pathname)
             }
             console.error('HTTP Error:', message)
             return Promise.reject(new Error(message))
@@ -168,7 +169,7 @@ function createClient(injectAuth: boolean) {
             if (data.status_code === 401 && injectAuth && !isPublicAuthEndpoint(path)) {
                 localStorage.removeItem('user_token')
                 localStorage.removeItem('user_profile')
-                window.location.href = '/auth/login'
+                window.location.href = loginPathFor(window.location.pathname)
                 return Promise.reject(new Error(t('common.api.unauthorized')))
             }
             const fallbackMessage = t('common.api.requestFailed')

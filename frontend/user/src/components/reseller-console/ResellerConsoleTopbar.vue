@@ -86,7 +86,7 @@
           variant="ghost"
           size="sm"
           class="hidden text-destructive hover:bg-destructive/10 hover:text-destructive lg:inline-flex"
-          @click="userAuthStore.logout()"
+          @click="userAuthStore.logout(logoutRedirect)"
         >
           <LogOut class="h-4 w-4" />
           {{ t('navbar.logout') }}
@@ -166,7 +166,7 @@
               v-if="userAuthStore.isAuthenticated"
               type="button"
               class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-destructive transition-colors hover:bg-destructive/10"
-              @click="userAuthStore.logout(); drawerOpen = false"
+              @click="userAuthStore.logout(logoutRedirect); drawerOpen = false"
             >
               <LogOut class="h-5 w-5 shrink-0" />
               {{ t('navbar.logout') }}
@@ -200,10 +200,16 @@ import { useUserAuthStore } from '../../stores/userAuth'
 import { useTheme } from '../../utils/theme'
 import { getImageUrl } from '../../utils/image'
 
-defineProps<{
-  title: string
-  navGroups: Array<{ key: string; title: string; items: Array<{ to: string; label: string; icon: Component }> }>
-}>()
+const props = withDefaults(
+  defineProps<{
+    title: string
+    navGroups: Array<{ key: string; title: string; items: Array<{ to: string; label: string; icon: Component }> }>
+    /** 控制台根路径，只有完全相等时才高亮首项 */
+    rootPath?: string
+    logoutRedirect?: string
+  }>(),
+  { rootPath: '/reseller', logoutRedirect: '/auth/login' },
+)
 
 const { t } = useI18n()
 const route = useRoute()
@@ -237,7 +243,7 @@ const brandLogo = computed(() => {
 })
 
 const isActive = (path: string) => {
-  if (path === '/reseller') return route.path === path
+  if (path === props.rootPath) return route.path === path
   return route.path === path || route.path.startsWith(`${path}/`)
 }
 
