@@ -129,6 +129,7 @@ export interface AdminOrderItem {
   original_total_price: number
   total_price: number
   fulfillment_type: string
+  is_account?: boolean
   created_at: string
   promotion_id?: number
   promotion_name?: string
@@ -157,7 +158,15 @@ export interface AdminFulfillment {
 /** 订单交付的成品号，只含打码内容。 */
 export interface AdminOrderAccount {
   order_id: number
+  delivery_id: number
   item_id: number
+  replaces_delivery_id: number | null
+  open_after_sale_id: number
+  status: 'active' | 'replaced' | 'refunded'
+  refund_kind: '' | 'warranty' | 'goodwill' | 'prior'
+  delivered_at: string
+  warranty_ends_at: string
+  paid_amount: string
   account_type: Record<string, string>
   fields: { key: string; labels: Record<string, string>; value: string }[]
 }

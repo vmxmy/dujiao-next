@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Package } from 'lucide-vue-next'
 import { adminAPI } from '@/api/admin'
-import type { AdminOrder, AdminOrderItem, AdminFulfillment, AdminProcurementOrder, AdminPayment } from '@/api/types'
+import type { AdminOrder, AdminOrderAccount, AdminOrderItem, AdminFulfillment, AdminProcurementOrder, AdminPayment } from '@/api/types'
+import { accountAfterSaleAPI } from '@/api/accountAfterSale'
 import IdCell from '@/components/IdCell.vue'
+import AfterSaleRegisterDialog from '@/components/admin/AfterSaleRegisterDialog.vue'
+import SupplyReasonDialog from '@/components/admin/SupplyReasonDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogScrollContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -29,6 +32,8 @@ import { providerTypeLabel as providerTypeLabelMap, paymentChannelTypeLabel as p
 import { resolveSkuCodeFromSnapshot, resolveSkuSpecFromSnapshot } from '@/utils/sku'
 import { adminUrl } from '@/utils/adminBase'
 import { confirmAction } from '@/utils/confirm'
+import { notifySuccess } from '@/utils/notify'
+import { useAdminAuthStore } from '@/stores/auth'
 import { buildItemRefundAllocation, calcItemProfit, toNumber } from '@/utils/orderProfit'
 
 const props = defineProps<{
@@ -77,6 +82,39 @@ const manualConfirmForm = reactive({
 // 管理员必须明确选择要确认的那一条支付记录，不再默认取最新一条。
 const manualConfirmPaymentId = ref<number | null>(null)
 
+
+const authStore = useAdminAuthStore()
+const canRegisterAfterSale = computed(() => authStore.hasPermission('POST:/admin/account-after-sales'))
+const canViewSupplyItem = computed(() => authStore.hasPermission('GET:/admin/supply/items/:id'))
+const canRedeliver = computed(() => authStore.hasPermission('POST:/admin/orders/:id/redeliver-accounts'))
+const afterSaleLink = (id: number) => adminUrl(`/account-after-sales?id=${id}`)
+
+const registerOpen = ref(false)
+const registeringAccount = ref<AdminOrderAccount | null>(null)
+const openRegister = (account: AdminOrderAccount) => {
+  registeringAccount.value = account
+  registerOpen.value = true
+}
+const afterRegistered = (id: number) => {
+  notifySuccess(t('admin.supply.afterSale.registered', { id }))
+  if (selectedOrder.value) void fetchOrderDetail(Number(selectedOrder.value.id))
+}
+
+/** 已付款但还没有交付的成品号子订单；通常是凭据解密失败，修复后在这里重新交付。 */
+const isUndeliveredAccountOrder = (order: AdminOrder) =>
+  order.status === 'paid' && !order.fulfillment && Boolean(order.items?.length) && order.items!.every((item) => item.is_account)
+const redeliverOpen = ref(false)
+const redeliveringOrder = ref<AdminOrder | null>(null)
+const askRedeliver = (order: AdminOrder) => {
+  redeliveringOrder.value = order
+  redeliverOpen.value = true
+}
+const redeliver = async (reason: string) => {
+  await accountAfterSaleAPI.redeliver(Number(redeliveringOrder.value!.id), reason)
+  notifySuccess(t('admin.orders.redelivered'))
+  if (selectedOrder.value) await fetchOrderDetail(Number(selectedOrder.value.id))
+  emit('refresh')
+}
 
 const userDetailLink = (userId: number) => adminUrl(`/users/${userId}`)
 const productLink = (productId: number) => adminUrl(`/products?product_id=${productId}`)
@@ -409,6 +447,8 @@ const canManualRefund = (order: AdminOrder | null) => {
 
 const shouldShowRefundCard = (order: AdminOrder | null) => {
   if (!order) return false
+  // 含已交付成品号的订单只能在成品号售后里逐号退款，服务端同样会拦截。
+  if (order.accounts?.length) return false
   if (!isPaidOrder(order)) return false
   if (order.status === 'canceled') return false
   if (isOrderRefundWindowExpired(order)) return false
@@ -912,6 +952,9 @@ watch(
                     <Button v-if="canCreateChildFulfillment(child)" size="sm" variant="secondary" class="w-full sm:w-auto" @click="handleOpenFulfillment(child, selectedOrder.id)">
                       {{ t('admin.orders.fulfillmentCreate') }}
                     </Button>
+                    <Button v-if="canRedeliver && isUndeliveredAccountOrder(child)" size="sm" variant="secondary" class="w-full sm:w-auto" @click="askRedeliver(child)">
+                      {{ t('admin.orders.redeliver') }}
+                    </Button>
                   </div>
                 </div>
                 <div class="mt-4">
@@ -1005,12 +1048,23 @@ watch(
 
           <div v-if="selectedOrder.accounts?.length" class="rounded-xl border border-border bg-muted/20 p-4">
             <h3 class="text-sm font-semibold text-foreground">{{ t('admin.orders.accountsTitle') }}</h3>
-            <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.orders.accountsHint') }}</p>
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.orders.accountsHint') }} {{ t('admin.orders.accountsRefundHint') }}</p>
             <div v-for="account in selectedOrder.accounts" :key="account.item_id" class="mt-3 rounded-lg border border-border bg-background p-3">
               <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span class="font-medium">#{{ account.item_id }} {{ getLocalizedText(account.account_type) }}</span>
-                <a :href="adminUrl(`/supply-items?item_id=${account.item_id}`)" target="_blank" rel="noopener" class="text-primary underline-offset-4 hover:underline">{{ t('admin.orders.accountsView') }}</a>
+                <span class="font-medium">
+                  #{{ account.item_id }} {{ getLocalizedText(account.account_type) }}
+                  <span class="ml-1 font-normal text-muted-foreground">{{ account.refund_kind ? t(`admin.supply.afterSale.refundKinds.${account.refund_kind}`) : t(`admin.supply.afterSale.deliveryStatuses.${account.status}`) }}</span>
+                  <span v-if="account.replaces_delivery_id" class="ml-1 font-normal text-muted-foreground">· {{ t('admin.supply.afterSale.isReplacement') }}</span>
+                </span>
+                <div class="flex flex-wrap items-center gap-3">
+                  <a v-if="canViewSupplyItem" :href="adminUrl(`/supply-items?item_id=${account.item_id}`)" target="_blank" rel="noopener" class="text-primary underline-offset-4 hover:underline">{{ t('admin.orders.accountsView') }}</a>
+                  <a v-if="account.open_after_sale_id" :href="afterSaleLink(account.open_after_sale_id)" target="_blank" rel="noopener" class="text-primary underline-offset-4 hover:underline">{{ t('admin.supply.afterSale.openRecord', { id: account.open_after_sale_id }) }}</a>
+                  <Button v-else-if="canRegisterAfterSale && account.status === 'active'" size="xs" variant="outline" @click="openRegister(account)">{{ t('admin.supply.afterSale.register') }}</Button>
+                </div>
               </div>
+              <p class="mt-1 text-xs text-muted-foreground">
+                {{ t('admin.supply.afterSale.deliveredAt') }} {{ formatDate(account.delivered_at) }} · {{ t('admin.supply.afterSale.paidShare') }} {{ formatMoney(account.paid_amount, selectedOrder.currency) }}
+              </p>
               <dl class="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
                 <div v-for="field in account.fields" :key="field.key" class="flex gap-2">
                   <dt class="shrink-0 text-muted-foreground">{{ getLocalizedText(field.labels) }}</dt>
@@ -1358,6 +1412,8 @@ watch(
           </div>
         </div>
       </div>
+      <AfterSaleRegisterDialog v-model:open="registerOpen" :account="registeringAccount" @registered="afterRegistered" />
+      <SupplyReasonDialog v-model:open="redeliverOpen" :title="t('admin.orders.redeliver')" :description="t('admin.orders.redeliverHint')" :run="redeliver" />
     </DialogScrollContent>
   </Dialog>
 </template>

@@ -67,6 +67,18 @@ const routes = [
         meta: { permission: 'GET:/admin/supply/items' },
       },
       {
+        path: 'account-after-sales',
+        name: 'account-after-sales',
+        component: () => import('@/views/admin/AccountAfterSales.vue'),
+        meta: { permission: 'GET:/admin/account-after-sales' },
+      },
+      {
+        path: 'supplier-settlements',
+        name: 'supplier-settlements',
+        component: () => import('@/views/admin/SupplierSettlements.vue'),
+        meta: { permission: 'GET:/admin/supplier-settlements/balances' },
+      },
+      {
         path: 'credential-access-logs',
         name: 'credential-access-logs',
         component: () => import('@/views/admin/CredentialAccessLogs.vue'),

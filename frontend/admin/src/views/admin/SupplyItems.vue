@@ -8,6 +8,7 @@ import TableSkeleton from '@/components/TableSkeleton.vue'
 import SupplyEntryDialog from '@/components/admin/SupplyEntryDialog.vue'
 import SupplyItemDialog from '@/components/admin/SupplyItemDialog.vue'
 import SupplyReasonDialog from '@/components/admin/SupplyReasonDialog.vue'
+import ViolationDialog from '@/components/admin/ViolationDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -116,6 +117,10 @@ const delistBatch = async (reason: string) => {
   batchList.refresh()
 }
 
+const canMarkViolation = computed(() => authStore.hasPermission('POST:/admin/supply/batches/:id/violation'))
+const violatingBatchId = ref<number | null>(null)
+const violationTarget = computed(() => (violatingBatchId.value ? { scope: 'batch' as const, id: violatingBatchId.value } : null))
+
 const unsoldCount = (batch: SupplyBatch) => (batch.status_counts?.pending ?? 0) + (batch.status_counts?.approved ?? 0)
 const productLabel = (row: SupplyItem | SupplyBatch) =>
   [getLocalizedText(row.product_title), formatCurrentLocaleSkuSpec(row.sku_spec_values ?? undefined, locale.value)].filter(Boolean).join(' / ')
@@ -222,6 +227,8 @@ onMounted(async () => {
                 <TableCell class="px-4 py-3">
                   <span class="inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs" :class="supplyItemStatusClass(item)">{{ t(supplyItemStatusKey(item)) }}</span>
                   <p v-if="item.status === 'delisted' && item.status_reason" class="mt-1 max-w-56 break-words text-xs text-muted-foreground">{{ supplyReasonText(item.status_reason, t) }}</p>
+                  <p v-if="item.violation" class="mt-1 text-xs text-destructive">{{ t('admin.supply.violation.marked', { kind: t(`admin.supply.violation.kinds.${item.violation.kind}`) }) }}</p>
+                  <p v-if="item.delivery_status === 'replaced' || item.refund_kind" class="mt-1 text-xs text-muted-foreground">{{ item.refund_kind ? t(`admin.supply.afterSale.refundKinds.${item.refund_kind}`) : t('admin.supply.afterSale.deliveryStatuses.replaced') }}</p>
                   <p v-if="item.delist_requested_at && item.sale_status !== 'sold'" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ t('admin.supply.items.delistRequested') }}</p>
                 </TableCell>
                 <TableCell class="px-4 py-3 text-xs text-muted-foreground">{{ formatDate(item.created_at) }}</TableCell>
@@ -275,6 +282,7 @@ onMounted(async () => {
                 <TableCell class="px-4 py-3">
                   <div class="flex justify-end gap-2">
                     <Button size="sm" variant="outline" @click="openBatch(batch)">{{ t('admin.supply.suppliers.viewItems') }}</Button>
+                    <Button v-if="canMarkViolation" size="sm" variant="outline" @click="violatingBatchId = batch.id">{{ t('admin.supply.violation.mark') }}</Button>
                     <Button size="sm" variant="destructive" :disabled="unsoldCount(batch) === 0" @click="askDelist(batch)">{{ t('admin.supply.batches.delist') }}</Button>
                   </div>
                 </TableCell>
@@ -287,6 +295,7 @@ onMounted(async () => {
     </section>
 
     <SupplyItemDialog :item-id="selectedId" @close="selectedId = null" @changed="refreshCurrent" />
+    <ViolationDialog :target="violationTarget" @close="violatingBatchId = null" @marked="batchList.refresh" />
     <SupplyEntryDialog v-if="canManage" v-model:open="entryOpen" :specs="specs" @submitted="refreshCurrent" />
     <SupplyReasonDialog
       v-model:open="delistOpen"
