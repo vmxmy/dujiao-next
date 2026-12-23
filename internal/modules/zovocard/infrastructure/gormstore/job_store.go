@@ -95,7 +95,7 @@ func (r *JobStore) SumIssueRequestedByPlanSince(since time.Time) (map[string]int
 		Total int
 	}
 	err := r.db.Model(&zovocarddomain.Job{}).
-		Where("kind = ? AND status <> ? AND created_at >= ?", zovocarddomain.JobKindIssue, zovocarddomain.JobStatusFailed, since).
+		Where("kind = ? AND status <> ? AND created_at >= ?", zovocarddomain.JobKindIssue, zovocarddomain.JobStatusFailed, since.UTC()).
 		Select("plan, COALESCE(SUM(requested), 0) AS total").Group("plan").Scan(&rows).Error
 	if err != nil {
 		return nil, err

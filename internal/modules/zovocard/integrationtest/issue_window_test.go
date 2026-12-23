@@ -17,7 +17,7 @@ import (
 )
 
 // created_at 按 UTC 写入，窗口起点带服务器本地偏移；SQLite 按文本比较，两者必须归一，否则会少算并超发。
-func TestSumIssueRequestedSinceIgnoresServerTimezone(t *testing.T) {
+func TestIssuedSumsIgnoreServerTimezone(t *testing.T) {
 	t.Run("sqlite", func(t *testing.T) {
 		assertIssueWindow(t, sqlite.Open(filepath.Join(t.TempDir(), "zovocard.db")))
 	})
@@ -57,12 +57,20 @@ func assertIssueWindow(t *testing.T, dialector gorm.Dialector) {
 	}
 	for _, offsetHours := range []int{0, 8, -8} {
 		zone := time.FixedZone(fmt.Sprintf("UTC%+d", offsetHours), offsetHours*60*60)
-		got, err := zovocardgormstore.NewJobStore(db).SumIssueRequestedSince(1, now.In(zone).Add(-24*time.Hour))
+		since := now.In(zone).Add(-24 * time.Hour)
+		got, err := zovocardgormstore.NewJobStore(db).SumIssueRequestedSince(1, since)
 		if err != nil {
 			t.Fatalf("sum: %v", err)
 		}
 		if got != 11 {
 			t.Errorf("%s: issued in 24h = %d, want 11", zone, got)
+		}
+		byPlan, err := zovocardgormstore.NewJobStore(db).SumIssueRequestedByPlanSince(since)
+		if err != nil {
+			t.Fatalf("sum by plan: %v", err)
+		}
+		if byPlan["plus"] != 11 {
+			t.Errorf("%s: issued by plan = %v, want plus=11", zone, byPlan)
 		}
 	}
 }
