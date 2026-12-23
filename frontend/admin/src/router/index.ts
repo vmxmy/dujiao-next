@@ -55,6 +55,24 @@ const routes = [
         meta: { permission: 'GET:/admin/zovocard/bindings' },
       },
       {
+        path: 'suppliers',
+        name: 'suppliers',
+        component: () => import('@/views/admin/Suppliers.vue'),
+        meta: { permission: 'GET:/admin/supply/suppliers' },
+      },
+      {
+        path: 'supply-items',
+        name: 'supply-items',
+        component: () => import('@/views/admin/SupplyItems.vue'),
+        meta: { permission: 'GET:/admin/supply/items' },
+      },
+      {
+        path: 'credential-access-logs',
+        name: 'credential-access-logs',
+        component: () => import('@/views/admin/CredentialAccessLogs.vue'),
+        meta: { permission: 'GET:/admin/supply/access-logs' },
+      },
+      {
         path: 'card-secret-exports',
         name: 'card-secret-exports',
         component: () => import('@/views/admin/CardSecretExports.vue'),

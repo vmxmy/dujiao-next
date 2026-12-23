@@ -171,6 +171,31 @@ const navGroups = computed<NavGroup[]>(() => {
       ],
     },
     {
+      id: 'supply',
+      label: t('admin.navGroups.supplyManagement'),
+      icon: Truck,
+      items: [
+        {
+          label: t('admin.navItems.suppliers'),
+          to: '/suppliers',
+          icon: UserPlus,
+          permission: 'GET:/admin/supply/suppliers',
+        },
+        {
+          label: t('admin.navItems.supplyItems'),
+          to: '/supply-items',
+          icon: ClipboardCheck,
+          permission: 'GET:/admin/supply/items',
+        },
+        {
+          label: t('admin.navItems.credentialAccessLogs'),
+          to: '/credential-access-logs',
+          icon: History,
+          permission: 'GET:/admin/supply/access-logs',
+        },
+      ],
+    },
+    {
       id: 'orders',
       label: t('admin.navGroups.orderManagement'),
       icon: ShoppingBag,
