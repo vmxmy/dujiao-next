@@ -40,7 +40,6 @@ const props = defineProps<{
   modelValue: boolean
   order: AdminOrder | null
   siteCurrency: string
-  maxRefundDays: number
 }>()
 
 const emit = defineEmits<{
@@ -89,6 +88,7 @@ const canViewSupplyItem = computed(() => authStore.hasPermission('GET:/admin/sup
 const canRedeliver = computed(() => authStore.hasPermission('POST:/admin/orders/:id/redeliver-accounts'))
 const canViewProcurement = computed(() => authStore.hasPermission('GET:/admin/procurement-orders'))
 const hasWalletRefundPermission = computed(() => authStore.hasPermission('POST:/admin/orders/:id/refund-to-wallet'))
+const hasManualConfirmPermission = computed(() => authStore.hasPermission('POST:/admin/orders/:id/manual-confirm-payment'))
 const hasManualRefundPermission = computed(() => authStore.hasPermission('POST:/admin/orders/:id/manual-refund'))
 const afterSaleLink = (id: number) => adminUrl(`/account-after-sales?id=${id}`)
 
@@ -401,18 +401,11 @@ const isPaidOrder = (order: AdminOrder | null) => {
   return Boolean(order.paid_at)
 }
 
-const normalizedMaxRefundDays = () => {
-  const parsed = Number(props.maxRefundDays)
-  if (!Number.isFinite(parsed)) return 30
-  const normalized = Math.trunc(parsed)
-  if (normalized < 0) return 30
-  if (normalized > 3650) return 3650
-  return normalized
-}
-
 const isOrderRefundWindowExpired = (order: AdminOrder | null) => {
   if (!order || !isPaidOrder(order)) return false
-  if (normalizedMaxRefundDays() === 0) return false
+  // 服务端只向有退款权限的管理员返回期限；没有期限就不能判断可退，按已过期处理。
+  if (order.max_refund_days === undefined) return true
+  if (order.max_refund_days === 0) return false
   const baseAtRaw = order.paid_at || order.created_at
   if (!baseAtRaw) return false
   const baseAtMs = Date.parse(baseAtRaw)
@@ -420,7 +413,7 @@ const isOrderRefundWindowExpired = (order: AdminOrder | null) => {
   const nowMs = Date.now()
   if (!Number.isFinite(nowMs) || nowMs <= baseAtMs) return false
   const diffDays = (nowMs - baseAtMs) / (1000 * 60 * 60 * 24)
-  return diffDays > normalizedMaxRefundDays()
+  return diffDays > order.max_refund_days
 }
 
 const refundableAmountValue = (order: AdminOrder | null) => {
@@ -501,6 +494,7 @@ const isManualConfirmSelectable = (payment: AdminPayment) =>
 
 // 仅未支付的父订单（待支付，或已被超时取消）才允许人工确认支付。
 const canManualConfirmPayment = (order: AdminOrder | null) => {
+  if (!hasManualConfirmPermission.value) return false
   if (!order || order.parent_id) return false
   if (order.paid_at) return false
   return order.status === 'pending_payment' || order.status === 'canceled'

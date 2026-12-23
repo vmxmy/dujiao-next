@@ -88,6 +88,14 @@ type AccountingPolicy interface {
 	RefundReversesCost() bool
 }
 
+// RefundPolicy 退款权限与退款期限端口。
+type RefundPolicy interface {
+	// CanRefund 判断非超级管理员是否拥有任一订单退款权限。
+	CanRefund(adminID uint) (bool, error)
+	// MaxRefundDays 返回当前生效的最大退款天数，0 表示不限。
+	MaxRefundDays() (int, error)
+}
+
 // MaskedAccountReader 读取已交付成品号的打码内容。
 type MaskedAccountReader interface {
 	MaskedAccounts(orderID uint) ([]supplycontract.MaskedAccount, error)
@@ -103,6 +111,7 @@ type AdminHandler struct {
 	payments   PaymentDirectory
 	channels   PaymentChannelDirectory
 	accounting AccountingPolicy
+	refunds    RefundPolicy
 	accounts   MaskedAccountReader
 }
 
@@ -114,9 +123,10 @@ func NewAdminHandler(
 	payments PaymentDirectory,
 	channels PaymentChannelDirectory,
 	accounting AccountingPolicy,
+	refunds RefundPolicy,
 	accounts MaskedAccountReader,
 ) *AdminHandler {
-	if accounts == nil || orders == nil || users == nil || coupons == nil || promotions == nil || payments == nil || channels == nil || accounting == nil {
+	if accounts == nil || orders == nil || users == nil || coupons == nil || promotions == nil || payments == nil || channels == nil || accounting == nil || refunds == nil {
 		panic("order admin handler: required dependency is nil")
 	}
 	return &AdminHandler{
@@ -127,6 +137,7 @@ func NewAdminHandler(
 		payments:   payments,
 		channels:   channels,
 		accounting: accounting,
+		refunds:    refunds,
 		accounts:   accounts,
 	}
 }
@@ -155,6 +166,8 @@ type AdminOrderDetail struct {
 	Payments        []AdminOrderPaymentItem `json:"payments,omitempty"`
 	// RefundReversesCost 为 true 时，订单详情利润在退款时按比例冲回成本。
 	RefundReversesCost bool `json:"refund_reverses_cost"`
+	// MaxRefundDays 只返回给有退款权限的管理员，0 表示不限。
+	MaxRefundDays *int `json:"max_refund_days,omitempty"`
 	// Accounts 是交付的成品号，只含打码内容；查看原文走供货模块的留痕接口。
 	Accounts []AdminOrderAccount `json:"accounts,omitempty"`
 	// HeldOrders 是交付被扣住、等待后台处理的（子）订单。
@@ -400,6 +413,12 @@ func (h *AdminHandler) AdminGetOrder(c *gin.Context) {
 		return
 	}
 
+	maxRefundDays, err := h.maxRefundDaysFor(c)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.order_fetch_failed", err)
+		return
+	}
+
 	order.TruncateFulfillmentPayload()
 	response.Success(c, AdminOrderDetail{
 		Order:           *order,
@@ -410,9 +429,25 @@ func (h *AdminHandler) AdminGetOrder(c *gin.Context) {
 		Payments:        paymentItems,
 
 		RefundReversesCost: h.accounting.RefundReversesCost(),
+		MaxRefundDays:      maxRefundDays,
 		Accounts:           accounts,
 		HeldOrders:         held,
 	})
+}
+
+// maxRefundDaysFor 在当前管理员没有退款权限时返回 nil。
+func (h *AdminHandler) maxRefundDaysFor(c *gin.Context) (*int, error) {
+	if !ginutil.IsSuperAdmin(c) {
+		allowed, err := h.refunds.CanRefund(c.GetUint("admin_id"))
+		if err != nil || !allowed {
+			return nil, err
+		}
+	}
+	days, err := h.refunds.MaxRefundDays()
+	if err != nil {
+		return nil, err
+	}
+	return &days, nil
 }
 
 func (h *AdminHandler) deliveredAccounts(order *orderdomain.Order) ([]AdminOrderAccount, error) {

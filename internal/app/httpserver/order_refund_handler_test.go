@@ -27,16 +27,23 @@ import (
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
 	"github.com/dujiao-next/internal/app/container"
+	"github.com/dujiao-next/internal/bootstrap/database/migrations"
 	orderwiring "github.com/dujiao-next/internal/bootstrap/order"
+	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/constants"
+	"github.com/dujiao-next/internal/logger"
+	admindomain "github.com/dujiao-next/internal/modules/identity/admin/domain"
 	externalidentitydomain "github.com/dujiao-next/internal/modules/identity/externalidentity/domain"
 	ordertransport "github.com/dujiao-next/internal/modules/order/transport/http"
+	"github.com/dujiao-next/internal/platform/database/gormdb"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/dujiao-next/internal/shared/money"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -436,5 +443,66 @@ func TestUpdateAdminOrderRefundPaymentFeeSupportsHistoricalManualRefund(t *testi
 	items, ok := resp.Data["items"].([]interface{})
 	if !ok || len(items) == 0 {
 		t.Fatalf("items should not be empty: %+v", resp.Data["items"])
+	}
+}
+
+func TestAdminGetOrderExposesMaxRefundDaysOnlyToRefundOperators(t *testing.T) {
+	originalDB, originalLog := gormdb.DB, logger.L
+	logger.L = zap.NewNop()
+	require.NoError(t, gormdb.InitDB("sqlite", ":memory:", gormdb.DBPoolConfig{MaxOpenConns: 1, MaxIdleConns: 1}, "release"))
+	db := gormdb.DB
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		gormdb.DB, logger.L = originalDB, originalLog
+	})
+	require.NoError(t, migrations.AutoMigrate())
+
+	cfg := &config.Config{}
+	cfg.App.SecretKey = t.Name()
+	cfg.JWT = config.JWTConfig{SecretKey: "refund-days-admin-jwt", ExpireHours: 1}
+	cfg.Web.AdminPath = "/admin"
+	c, err := container.NewContainer(cfg)
+	require.NoError(t, err)
+	engine := SetupRouter(cfg, c)
+
+	order := orderdomain.Order{OrderNo: "QA-REFUND-DAYS", GuestEmail: "guest@example.com", Status: constants.OrderStatusPaid, Currency: "CNY"}
+	require.NoError(t, db.Create(&order).Error)
+
+	tokens := map[string]string{}
+	for _, role := range []string{"support", "finance", "super"} {
+		admin := admindomain.Admin{Username: role, PasswordHash: "unused", IsSuper: role == "super"}
+		require.NoError(t, db.Create(&admin).Error)
+		if !admin.IsSuper {
+			require.NoError(t, c.AuthzService.SetAdminRoles(admin.ID, []string{role}))
+		}
+		tokens[role], _, err = c.AuthService.GenerateJWT(&admin)
+		require.NoError(t, err)
+	}
+
+	for _, days := range []int{0, 7} {
+		_, err := c.SettingService.Update(constants.SettingKeyOrderConfig, map[string]interface{}{"max_refund_days": days})
+		require.NoError(t, err)
+		for role, token := range tokens {
+			request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/admin/orders/%d", order.ID), nil)
+			request.Header.Set("Authorization", "Bearer "+token)
+			recorder := httptest.NewRecorder()
+			engine.ServeHTTP(recorder, request)
+
+			var reply struct {
+				StatusCode int                    `json:"status_code"`
+				Data       map[string]interface{} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &reply))
+			require.Equal(t, 0, reply.StatusCode, recorder.Body.String())
+			value, exposed := reply.Data["max_refund_days"]
+			if role == "support" {
+				require.False(t, exposed, "support must not receive max_refund_days")
+				continue
+			}
+			require.True(t, exposed, "%s must receive max_refund_days", role)
+			require.EqualValues(t, days, value, role)
+		}
 	}
 }

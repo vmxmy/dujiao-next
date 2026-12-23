@@ -3,6 +3,8 @@ package orderwiring
 import (
 	"errors"
 	"fmt"
+	"net/http"
+
 	mappingcontract "github.com/dujiao-next/internal/modules/catalog/mapping/contract"
 
 	paymentapp "github.com/dujiao-next/internal/modules/payment/application"
@@ -25,6 +27,7 @@ import (
 
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
+	"github.com/dujiao-next/internal/authz"
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/logger"
 	captchaapp "github.com/dujiao-next/internal/modules/captcha/application"
@@ -34,6 +37,7 @@ import (
 	orderriskcontract "github.com/dujiao-next/internal/modules/orderrisk/contract"
 	promotioncontract "github.com/dujiao-next/internal/modules/promotion/contract"
 	reseller "github.com/dujiao-next/internal/modules/reseller/contract"
+	settingscontract "github.com/dujiao-next/internal/modules/settings/contract"
 	settingsstorefront "github.com/dujiao-next/internal/modules/settings/schema/storefront"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
 	"github.com/dujiao-next/internal/queue"
@@ -132,6 +136,32 @@ func (a orderAdminAccountingAdapter) RefundReversesCost() bool {
 		return false
 	}
 	return setting.Accounting.RefundReversesCost
+}
+
+// orderRefundRoutes 是订单退款接口；拥有其中任一权限即视为可以退款。
+var orderRefundRoutes = []string{
+	"/admin/orders/:id/refund-to-wallet",
+	"/admin/orders/:id/manual-refund",
+}
+
+type orderAdminRefundPolicyAdapter struct {
+	authz    *authz.Service
+	settings settingscontract.OrderRefundConfigReader
+}
+
+func (a orderAdminRefundPolicyAdapter) CanRefund(adminID uint) (bool, error) {
+	for _, route := range orderRefundRoutes {
+		allowed, err := a.authz.EnforceAdmin(adminID, route, http.MethodPost)
+		if err != nil || allowed {
+			return allowed, err
+		}
+	}
+	return false, nil
+}
+
+func (a orderAdminRefundPolicyAdapter) MaxRefundDays() (int, error) {
+	config, err := a.settings.GetOrderRefundConfig()
+	return config.MaxRefundDays, err
 }
 
 type orderUserQueryAdapter struct {
