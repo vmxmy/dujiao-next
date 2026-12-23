@@ -97,6 +97,8 @@ func (f *fakeRolePolicyService) SetAdminRoles(uint, []string) error {
 	return nil
 }
 
+func (f *fakeRolePolicyService) AdminHoldsSuperGrantOnly(uint) (bool, error) { return false, nil }
+
 type fakeAdminDirectory struct {
 	AdminDirectory
 	admins map[uint]*admindomain.Admin

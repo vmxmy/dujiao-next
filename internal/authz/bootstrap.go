@@ -1,6 +1,12 @@
 package authz
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/dujiao-next/internal/logger"
+)
+
+const supplyProofViewerRole = "supply_proof_viewer"
 
 // RoleSeed 预置角色定义
 type RoleSeed struct {
@@ -100,7 +106,7 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/post-categories/:id", Action: "PUT"},
 				{Object: "/admin/post-categories/:id", Action: "DELETE"},
 				{Object: "/admin/post-categories/:id/status", Action: "PATCH"},
-				// 供应商、成品号录入与审核。查看凭据原文不在这里，见 credential_viewer。
+				// 供应商、成品号录入与审核。查看凭据原文与读取付款凭证不在这里，见 credential_viewer 与 supply_proof_viewer。
 				{Object: "/admin/supply/account-types", Action: "GET"},
 				{Object: "/admin/supply/suppliers", Action: "*"},
 				{Object: "/admin/supply/suppliers/:id", Action: "PUT"},
@@ -120,12 +126,22 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/supply/items/:id/delist", Action: "POST"},
 				{Object: "/admin/supply/items/:id/dismiss-delist-request", Action: "POST"},
 				{Object: "/admin/supply/payment-proofs", Action: "POST"},
+			},
+			Immutable: true,
+		},
+		{
+			// 读取付款凭证是单独授予的权限，不随运营角色发放，只能由超级管理员分配。
+			Role:     supplyProofViewerRole,
+			Inherits: []string{"readonly_auditor"},
+			Policies: []Policy{
+				{Object: "/admin/supply/items", Action: "GET"},
+				{Object: "/admin/supply/items/:id", Action: "GET"},
 				{Object: "/admin/supply/payment-proofs/:id", Action: "GET"},
 			},
 			Immutable: true,
 		},
 		{
-			// 查看成品号凭据原文是单独授予的权限，不随运营角色发放。
+			// 查看成品号凭据原文是单独授予的权限，不随运营角色发放，只能由超级管理员分配。
 			Role:     "credential_viewer",
 			Inherits: []string{"readonly_auditor"},
 			Policies: []Policy{
@@ -353,6 +369,10 @@ func (s *Service) BootstrapBuiltinRoles() error {
 		return fmt.Errorf("authz service unavailable")
 	}
 
+	if err := s.revokeUngovernedGrants(); err != nil {
+		return err
+	}
+
 	changed := false
 	for _, seed := range BuiltinRoleSeeds() {
 		role, err := NormalizeRole(seed.Role)
@@ -454,6 +474,49 @@ func (s *Service) BootstrapBuiltinRoles() error {
 
 	if changed {
 		return s.saveAndReload()
+	}
+	return nil
+}
+
+// revokeUngovernedGrants 在升级到「只有超级管理员能授予」的首次启动时，收回此前写入的授权：
+// 旧版本允许任何权限管理员授予，无法分辨来源，因此全部收回，由超级管理员重新授予。
+// 以付款凭证角色是否已存在判断是否首次启动，之后超级管理员的授予不会再被收回。
+func (s *Service) revokeUngovernedGrants() error {
+	proofRole, err := NormalizeRole(supplyProofViewerRole)
+	if err != nil {
+		return err
+	}
+	upgraded, err := s.enforcer.HasNamedGroupingPolicy("g", proofRole, roleAnchor)
+	if err != nil {
+		return fmt.Errorf("check credential grant upgrade failed: %w", err)
+	}
+	if upgraded {
+		return nil
+	}
+	for _, protected := range explicitOnlyPolicies {
+		grants, err := s.enforcer.GetFilteredPolicy(1, protected.Object, protected.Action)
+		if err != nil {
+			return fmt.Errorf("list ungoverned credential grants failed: %w", err)
+		}
+		for _, grant := range grants {
+			if IsImmutableBuiltinRole(grant[0]) {
+				continue
+			}
+			if _, err := s.enforcer.RemovePolicy(grant); err != nil {
+				return fmt.Errorf("revoke ungoverned credential grant failed: %w", err)
+			}
+			logger.Warnw("authz_ungoverned_credential_grant_revoked", "subject", grant[0], "object", grant[1], "action", grant[2])
+		}
+	}
+	assignments, err := s.enforcer.GetFilteredNamedGroupingPolicy("g", 1, "role:credential_viewer")
+	if err != nil {
+		return fmt.Errorf("list ungoverned credential assignments failed: %w", err)
+	}
+	for _, assignment := range assignments {
+		if _, err := s.enforcer.RemoveNamedGroupingPolicy("g", assignment); err != nil {
+			return fmt.Errorf("revoke ungoverned credential assignment failed: %w", err)
+		}
+		logger.Warnw("authz_ungoverned_credential_assignment_revoked", "subject", assignment[0], "role", assignment[1])
 	}
 	return nil
 }

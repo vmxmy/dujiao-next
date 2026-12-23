@@ -215,7 +215,7 @@ func TestWildcardRolesCannotRevealOrReadProofs(t *testing.T) {
 			role          string
 			reveal, proof bool
 		}{
-			{"readonly_auditor", false, false}, {"operations", false, true}, {"credential_viewer", true, false},
+			{"readonly_auditor", false, false}, {"operations", false, false}, {"credential_viewer", true, false}, {"supply_proof_viewer", false, true},
 			{"support", false, false}, {"integration", false, false}, {"finance", false, false}, {"system_admin", false, false},
 			{"exact_reveal", true, false}, {"exact_proof", false, true},
 		} {

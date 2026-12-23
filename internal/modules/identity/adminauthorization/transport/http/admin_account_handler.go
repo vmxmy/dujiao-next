@@ -146,6 +146,17 @@ func (h *AdminHandler) UpdateAuthzAdmin(c *gin.Context) {
 		(req.Username != nil && isProtectedSuperAdminUsername(*req.Username))) {
 		return
 	}
+	// 重置密码后可以冒用对方登录，因此持有凭据权限的管理员同样只能由超管或本人改动。
+	if c.GetUint("admin_id") != admin.ID && !ginutil.IsSuperAdmin(c) {
+		protected, err := h.authz.AdminHoldsSuperGrantOnly(admin.ID)
+		if err != nil {
+			ginutil.RespondError(c, response.CodeInternal, "error.admin_update_failed", err)
+			return
+		}
+		if rejectNonSuperCredentialGrant(c, protected) {
+			return
+		}
+	}
 
 	updatedFields := make([]string, 0, 3)
 
@@ -328,6 +339,15 @@ func rejectNonSuperEscalation(c *gin.Context, touchesSuper bool) bool {
 		return false
 	}
 	ginutil.RespondError(c, response.CodeForbidden, "error.forbidden", nil)
+	return true
+}
+
+// rejectNonSuperCredentialGrant 拦截非超管授予、分配或冒用成品号凭据相关权限。
+func rejectNonSuperCredentialGrant(c *gin.Context, touchesCredentials bool) bool {
+	if !touchesCredentials || ginutil.IsSuperAdmin(c) {
+		return false
+	}
+	ginutil.RespondError(c, response.CodeForbidden, "error.authz_super_grant_only", nil)
 	return true
 }
 
