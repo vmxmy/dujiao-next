@@ -32,7 +32,7 @@ func TestRespondCartItemUpdateError(t *testing.T) {
 			name: "manual stock insufficient",
 			err:  cartcontract.ErrManualStockInsufficient,
 			code: response.CodeBadRequest,
-			msg:  "人工库存不足",
+			msg:  "库存不足",
 		},
 		{
 			name: "unknown error",
