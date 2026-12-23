@@ -44,7 +44,7 @@ func (Batch) TableName() string { return "supply_batches" }
 
 const (
 	ItemStatusPending = "pending"
-	// ItemStatusApproved 只表示「已通过，待上架」，还不是可售库存。
+	// ItemStatusApproved 表示已通过审核且没有下架；是否在售、已售以关联的卡密行为准，见 SaleStatusOf。
 	ItemStatusApproved  = "approved"
 	ItemStatusRejected  = "rejected"
 	ItemStatusWithdrawn = "withdrawn"
@@ -111,11 +111,17 @@ type Item struct {
 	ReviewedAt            *time.Time
 	DelistedBy            *uint
 	DelistedAt            *time.Time
-	DelistRequestedAt     *time.Time `gorm:"index"`
-	DelistRequestReason   string     `gorm:"type:text"`
-	DelistDismissReason   string     `gorm:"type:text"`
-	CreatedAt             time.Time  `gorm:"index"`
-	UpdatedAt             time.Time
+	// CardSecretID 关联上架时生成的卡密行；为空表示还没有上架。
+	CardSecretID *uint `gorm:"uniqueIndex"`
+	// ClosedAt 是进入驳回、撤回或下架状态的时间，凭据保留期从这里起算。
+	ClosedAt *time.Time `gorm:"index"`
+	// PurgedAt 之后凭据密文与付款凭证已清除，只剩审核记录与去重信息。
+	PurgedAt            *time.Time
+	DelistRequestedAt   *time.Time `gorm:"index"`
+	DelistRequestReason string     `gorm:"type:text"`
+	DelistDismissReason string     `gorm:"type:text"`
+	CreatedAt           time.Time  `gorm:"index"`
+	UpdatedAt           time.Time
 }
 
 func (Item) TableName() string { return "account_items" }

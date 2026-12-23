@@ -2,6 +2,7 @@ package gormstore
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,16 +15,30 @@ import (
 
 // Store 是卡密库存端口的 GORM 实现。
 type Store struct {
-	db *gorm.DB
+	db    *gorm.DB
+	guard StockGuard
 }
+
+// StockGuard 在普通卡密进入可售库存前、在同一事务内检查目标 SKU；返回错误时不写入。
+type StockGuard func(tx *gorm.DB, skuIDs []uint) error
 
 var (
 	_ cardsecretcontract.Repository = (*Store)(nil)
 	_ cardsecretcontract.UnitOfWork = (*Store)(nil)
+
+	_ cardsecretcontract.AccountStock = (*Store)(nil)
 )
+
+// sellable 排除已过可售期限的行。不能只依赖定时下架：两次任务之间到期的号也不能卖。
+const sellable = "status = ? AND deleted_at IS NULL AND (sale_ends_at IS NULL OR sale_ends_at > ?)"
 
 func New(db *gorm.DB) *Store {
 	return &Store{db: db}
+}
+
+// WithStockGuard 返回带入库检查的副本；所有会写入普通卡密的装配都应使用它。
+func (r *Store) WithStockGuard(guard StockGuard) *Store {
+	return &Store{db: r.db, guard: guard}
 }
 
 // BindTx 将库存端口绑定到调用方事务，不暴露具体 Store 类型。
@@ -31,13 +46,13 @@ func (r *Store) BindTx(tx *gorm.DB) cardsecretcontract.Repository {
 	if tx == nil {
 		return r
 	}
-	return &Store{db: tx}
+	return &Store{db: tx, guard: r.guard}
 }
 
 // Transaction 为卡密与批次写入提供同一事务中的模块端口。
 func (r *Store) Transaction(fn func(cardsecretcontract.Repository, cardsecretcontract.BatchRepository) error) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx), NewBatch(tx))
+		return fn(&Store{db: tx, guard: r.guard}, NewBatch(tx))
 	})
 }
 
@@ -46,7 +61,28 @@ func (r *Store) CreateBatch(items []cardsecretdomain.Secret) error {
 	if len(items) == 0 {
 		return nil
 	}
-	return r.db.CreateInBatches(&items, 200).Error
+	plainSKUs := make([]uint, 0, 1)
+	for _, item := range items {
+		if item.Kind == cardsecretdomain.KindCard && !slices.Contains(plainSKUs, item.SKUID) {
+			plainSKUs = append(plainSKUs, item.SKUID)
+		}
+	}
+	return r.guarded(plainSKUs, func(db *gorm.DB) error {
+		return db.CreateInBatches(&items, 200).Error
+	})
+}
+
+// guarded 在同一事务内先检查 SKU 再写入。
+func (r *Store) guarded(plainSKUs []uint, write func(db *gorm.DB) error) error {
+	if r.guard == nil || len(plainSKUs) == 0 {
+		return write(r.db)
+	}
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := r.guard(tx, plainSKUs); err != nil {
+			return err
+		}
+		return write(tx)
+	})
 }
 
 func (r *Store) buildListQuery(filter cardsecretcontract.ListFilter) *gorm.DB {
@@ -102,9 +138,9 @@ func (r *Store) List(filter cardsecretcontract.ListFilter) ([]cardsecretdomain.S
 	return items, total, nil
 }
 
-// ListIDs 按筛选条件查询卡密 ID 列表
+// ListIDs 按筛选条件查询普通卡密 ID 列表，供批量修改、删除与导出使用，不含成品号
 func (r *Store) ListIDs(filter cardsecretcontract.ListFilter) ([]uint, error) {
-	query := r.buildListQuery(filter)
+	query := r.buildListQuery(filter).Where("card_secrets.kind = ?", cardsecretdomain.KindCard)
 	var ids []uint
 	if err := query.Order("card_secrets.id asc").Pluck("card_secrets.id", &ids).Error; err != nil {
 		return nil, err
@@ -186,7 +222,7 @@ func (r *Store) ListAvailableByProduct(productID, skuID uint, limit int) ([]card
 	if productID == 0 || limit <= 0 {
 		return nil, nil
 	}
-	query := r.db.Where("product_id = ? AND status = ? AND deleted_at IS NULL", productID, cardsecretdomain.StatusAvailable)
+	query := r.db.Where("product_id = ? AND "+sellable, productID, cardsecretdomain.StatusAvailable, time.Now().UTC())
 	if skuID > 0 {
 		query = query.Where("sku_id = ?", skuID)
 	}
@@ -203,7 +239,7 @@ func (r *Store) ListAvailableByProductForUpdate(productID, skuID uint, limit int
 		return nil, nil
 	}
 	query := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("product_id = ? AND status = ? AND deleted_at IS NULL", productID, cardsecretdomain.StatusAvailable)
+		Where("product_id = ? AND "+sellable, productID, cardsecretdomain.StatusAvailable, time.Now().UTC())
 	if skuID > 0 {
 		query = query.Where("sku_id = ?", skuID)
 	}
@@ -214,13 +250,13 @@ func (r *Store) ListAvailableByProductForUpdate(productID, skuID uint, limit int
 	return rows, nil
 }
 
-// ListAvailableByProductBatchForUpdate 按商品/SKU/批次锁定可用卡密。
+// ListAvailableByProductBatchForUpdate 按商品/SKU/批次锁定可用普通卡密，供导出使用，不含成品号。
 func (r *Store) ListAvailableByProductBatchForUpdate(productID, skuID, batchID uint, limit int) ([]cardsecretdomain.Secret, error) {
 	if productID == 0 || limit <= 0 {
 		return nil, nil
 	}
 	query := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("product_id = ? AND status = ? AND deleted_at IS NULL", productID, cardsecretdomain.StatusAvailable)
+		Where("product_id = ? AND status = ? AND kind = ? AND deleted_at IS NULL", productID, cardsecretdomain.StatusAvailable, cardsecretdomain.KindCard)
 	if skuID > 0 {
 		query = query.Where("sku_id = ?", skuID)
 	}
@@ -246,12 +282,21 @@ func (r *Store) GetByID(id uint) (*cardsecretdomain.Secret, error) {
 	return &secret, nil
 }
 
-// Update 更新卡密
+// Update 更新普通卡密
 func (r *Store) Update(secret *cardsecretdomain.Secret) error {
-	return r.db.Save(secret).Error
+	if secret.Kind != cardsecretdomain.KindCard {
+		return cardsecretcontract.ErrAccountManaged
+	}
+	var plainSKUs []uint
+	if secret.Status == cardsecretdomain.StatusAvailable {
+		plainSKUs = []uint{secret.SKUID}
+	}
+	return r.guarded(plainSKUs, func(db *gorm.DB) error {
+		return db.Save(secret).Error
+	})
 }
 
-// BatchUpdateStatus 批量更新卡密状态
+// BatchUpdateStatus 批量更新普通卡密状态，成品号行不受影响
 func (r *Store) BatchUpdateStatus(ids []uint, status string, updatedAt time.Time) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
@@ -260,23 +305,36 @@ func (r *Store) BatchUpdateStatus(ids []uint, status string, updatedAt time.Time
 		updatedAt = time.Now().UTC()
 	}
 	updatedAt = updatedAt.UTC()
-	result := r.db.Model(&cardsecretdomain.Secret{}).
-		Where("id IN ? AND deleted_at IS NULL", ids).
-		Updates(map[string]interface{}{
-			"status":     status,
-			"updated_at": updatedAt,
-		})
-	return result.RowsAffected, result.Error
+	var plainSKUs []uint
+	if status == cardsecretdomain.StatusAvailable && r.guard != nil {
+		if err := r.db.Model(&cardsecretdomain.Secret{}).
+			Where("id IN ? AND kind = ? AND status <> ? AND deleted_at IS NULL", ids, cardsecretdomain.KindCard, status).
+			Distinct().Pluck("sku_id", &plainSKUs).Error; err != nil {
+			return 0, err
+		}
+	}
+	var affected int64
+	err := r.guarded(plainSKUs, func(db *gorm.DB) error {
+		result := db.Model(&cardsecretdomain.Secret{}).
+			Where("id IN ? AND kind = ? AND deleted_at IS NULL", ids, cardsecretdomain.KindCard).
+			Updates(map[string]interface{}{
+				"status":     status,
+				"updated_at": updatedAt,
+			})
+		affected = result.RowsAffected
+		return result.Error
+	})
+	return affected, err
 }
 
-// BatchDeleteByIDs 批量删除卡密
+// BatchDeleteByIDs 批量删除普通卡密，成品号行不受影响
 func (r *Store) BatchDeleteByIDs(ids []uint) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
 	now := time.Now().UTC()
 	result := r.db.Model(&cardsecretdomain.Secret{}).
-		Where("id IN ? AND deleted_at IS NULL", ids).
+		Where("id IN ? AND kind = ? AND deleted_at IS NULL", ids, cardsecretdomain.KindCard).
 		Updates(map[string]interface{}{"deleted_at": now, "updated_at": now})
 	return result.RowsAffected, result.Error
 }
@@ -364,7 +422,7 @@ func (r *Store) CountAvailable(productID, skuID uint) (int64, error) {
 		return 0, errors.New("invalid product id")
 	}
 	query := r.db.Model(&cardsecretdomain.Secret{}).
-		Where("product_id = ? AND status = ? AND deleted_at IS NULL", productID, cardsecretdomain.StatusAvailable)
+		Where("product_id = ? AND "+sellable, productID, cardsecretdomain.StatusAvailable, time.Now().UTC())
 	if skuID > 0 {
 		query = query.Where("sku_id = ?", skuID)
 	}
@@ -391,7 +449,7 @@ func (r *Store) CountAvailableByProductIDs(productIDs []uint) (map[uint]int64, e
 	var rows []countRow
 	if err := r.db.Model(&cardsecretdomain.Secret{}).
 		Select("product_id, COUNT(*) as total").
-		Where("product_id IN ? AND status = ? AND deleted_at IS NULL", productIDs, cardsecretdomain.StatusAvailable).
+		Where("product_id IN ? AND "+sellable, productIDs, cardsecretdomain.StatusAvailable, time.Now().UTC()).
 		Group("product_id").
 		Scan(&rows).Error; err != nil {
 		return nil, err
@@ -404,16 +462,26 @@ func (r *Store) CountAvailableByProductIDs(productIDs []uint) (map[uint]int64, e
 	return result, nil
 }
 
-// CountStockByProductIDs 批量获取商品的 SKUs 的各状态卡密数量
+// CountStockByProductIDs 批量获取商品的 SKUs 的各状态卡密数量；已过可售期限的行不计入可用
 func (r *Store) CountStockByProductIDs(productIDs []uint) ([]cardsecretcontract.SKUStockCount, error) {
+	return r.countStock(productIDs, r.db)
+}
+
+// CountPlainStockByProductIDs 与 CountStockByProductIDs 相同，但不含成品号，供主站以外的销售渠道使用
+func (r *Store) CountPlainStockByProductIDs(productIDs []uint) ([]cardsecretcontract.SKUStockCount, error) {
+	return r.countStock(productIDs, r.db.Where("kind = ?", cardsecretdomain.KindCard))
+}
+
+func (r *Store) countStock(productIDs []uint, scope *gorm.DB) ([]cardsecretcontract.SKUStockCount, error) {
 	if len(productIDs) == 0 {
 		return []cardsecretcontract.SKUStockCount{}, nil
 	}
 
 	var rows []cardsecretcontract.SKUStockCount
-	if err := r.db.Model(&cardsecretdomain.Secret{}).
+	if err := scope.Model(&cardsecretdomain.Secret{}).
 		Select("product_id, sku_id, status, COUNT(*) as total").
-		Where("product_id IN ? AND deleted_at IS NULL", productIDs).
+		Where("product_id IN ? AND deleted_at IS NULL AND NOT (status = ? AND sale_ends_at IS NOT NULL AND sale_ends_at <= ?)",
+			productIDs, cardsecretdomain.StatusAvailable, time.Now().UTC()).
 		Group("product_id, sku_id, status").
 		Scan(&rows).Error; err != nil {
 		return nil, err
@@ -447,7 +515,7 @@ func (r *Store) Reserve(ids []uint, orderID uint, reservedAt time.Time) (int64, 
 	}
 	reservedAt = reservedAt.UTC()
 	result := r.db.Model(&cardsecretdomain.Secret{}).
-		Where("id IN ? AND status = ? AND deleted_at IS NULL", ids, cardsecretdomain.StatusAvailable).
+		Where("id IN ? AND "+sellable, ids, cardsecretdomain.StatusAvailable, reservedAt).
 		Updates(map[string]interface{}{
 			"status":      cardsecretdomain.StatusReserved,
 			"order_id":    orderID,
@@ -457,21 +525,95 @@ func (r *Store) Reserve(ids []uint, orderID uint, reservedAt time.Time) (int64, 
 	return result.RowsAffected, result.Error
 }
 
-// ReleaseByOrder 释放占用库存
-func (r *Store) ReleaseByOrder(orderID uint) (int64, error) {
+// ReleaseByOrder 释放占用库存，返回因待下架或已过可售期限而直接撤下的行
+func (r *Store) ReleaseByOrder(orderID uint) ([]uint, error) {
+	return r.release(orderID, "")
+}
+
+// ReleaseAccountsByOrder 只释放订单占用的成品号
+func (r *Store) ReleaseAccountsByOrder(orderID uint) ([]uint, error) {
+	return r.release(orderID, cardsecretdomain.KindAccount)
+}
+
+func (r *Store) release(orderID uint, kind string) ([]uint, error) {
 	if orderID == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	now := time.Now().UTC()
-	result := r.db.Model(&cardsecretdomain.Secret{}).
-		Where("order_id = ? AND status = ? AND deleted_at IS NULL", orderID, cardsecretdomain.StatusReserved).
-		Updates(map[string]interface{}{
-			"status":      cardsecretdomain.StatusAvailable,
-			"order_id":    nil,
-			"reserved_at": nil,
-			"updated_at":  now,
-		})
-	return result.RowsAffected, result.Error
+	reserved := func() *gorm.DB {
+		query := r.db.Model(&cardsecretdomain.Secret{}).
+			Where("order_id = ? AND status = ? AND deleted_at IS NULL", orderID, cardsecretdomain.StatusReserved)
+		if kind != "" {
+			query = query.Where("kind = ?", kind)
+		}
+		return query
+	}
+	freed := map[string]interface{}{
+		"status":      cardsecretdomain.StatusAvailable,
+		"order_id":    nil,
+		"reserved_at": nil,
+		"updated_at":  now,
+	}
+	if err := reserved().
+		Where("withdraw_requested_at IS NULL AND (sale_ends_at IS NULL OR sale_ends_at > ?)", now).
+		Updates(freed).Error; err != nil {
+		return nil, err
+	}
+	// 条件更新之后仍被占用的行都不能再卖：释放的同时撤下，中间不会出现可售的瞬间。
+	var withdrawn []uint
+	if err := reserved().Order("id ASC").Pluck("id", &withdrawn).Error; err != nil || len(withdrawn) == 0 {
+		return nil, err
+	}
+	freed["deleted_at"] = now
+	if err := reserved().Where("id IN ?", withdrawn).Updates(freed).Error; err != nil {
+		return nil, err
+	}
+	return withdrawn, nil
+}
+
+func (r *Store) LockByIDs(ids []uint) ([]cardsecretdomain.Secret, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var rows []cardsecretdomain.Secret
+	if err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id IN ?", ids).Order("id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (r *Store) RequestWithdraw(ids []uint, at time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return r.db.Model(&cardsecretdomain.Secret{}).
+		Where("id IN ? AND status = ? AND deleted_at IS NULL", ids, cardsecretdomain.StatusReserved).
+		Updates(map[string]interface{}{"withdraw_requested_at": at.UTC(), "updated_at": at.UTC()}).Error
+}
+
+func (r *Store) SetSaleEndsAt(id uint, saleEndsAt time.Time) error {
+	return r.db.Model(&cardsecretdomain.Secret{}).
+		Where("id = ? AND kind = ? AND status <> ? AND deleted_at IS NULL", id, cardsecretdomain.KindAccount, cardsecretdomain.StatusUsed).
+		Updates(map[string]interface{}{"sale_ends_at": saleEndsAt.UTC(), "updated_at": time.Now().UTC()}).Error
+}
+
+func (r *Store) ListSaleEnded(now time.Time, limit int) ([]uint, error) {
+	var ids []uint
+	err := r.db.Model(&cardsecretdomain.Secret{}).
+		Where("kind = ? AND status = ? AND sale_ends_at <= ? AND deleted_at IS NULL",
+			cardsecretdomain.KindAccount, cardsecretdomain.StatusAvailable, now.UTC()).
+		Order("id ASC").Limit(limit).Pluck("id", &ids).Error
+	return ids, err
+}
+
+func (r *Store) CountPlainStock(skuID uint) (int64, error) {
+	var count int64
+	err := r.db.Model(&cardsecretdomain.Secret{}).
+		Where("sku_id = ? AND kind = ? AND status IN ? AND deleted_at IS NULL", skuID, cardsecretdomain.KindCard,
+			[]string{cardsecretdomain.StatusAvailable, cardsecretdomain.StatusReserved}).
+		Count(&count).Error
+	return count, err
 }
 
 // MarkUsed 标记卡密已使用

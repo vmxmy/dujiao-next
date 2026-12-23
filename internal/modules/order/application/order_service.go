@@ -51,6 +51,7 @@ type OrderService struct {
 	resellerAccounting      resellerAccountingTransactions
 	riskControlSvc          orderriskcontract.Controller
 	productMappingService   upstreamStockEnsurer
+	accountSKUs             AccountSKUReader
 	expireMinutes           int
 }
 
@@ -102,6 +103,7 @@ type OrderServiceOptions struct {
 	ResellerAccounting      resellerAccountingTransactions
 	RiskControlService      orderriskcontract.Controller
 	ProductMappingService   upstreamStockEnsurer
+	AccountSKUs             AccountSKUReader
 	ExpireMinutes           int
 }
 
@@ -134,6 +136,7 @@ func NewOrderService(opts OrderServiceOptions) *OrderService {
 		resellerAccounting:      opts.ResellerAccounting,
 		riskControlSvc:          opts.RiskControlService,
 		productMappingService:   opts.ProductMappingService,
+		accountSKUs:             opts.AccountSKUs,
 		expireMinutes:           opts.ExpireMinutes,
 	}
 }
@@ -150,6 +153,7 @@ type CreateOrderInput struct {
 	ManualFormData      map[string]jsonmap.JSON
 	SkipRiskControl     bool // 完全跳过风控（下游订单）
 	SkipIPRiskControl   bool // 跳过 IP 维度风控（渠道/Bot 订单）
+	AllowAccounts       bool // 允许购买成品号；只有主站前台设置，其他渠道默认拒绝
 }
 
 // CreateGuestOrderInput 游客创建订单输入
@@ -164,6 +168,7 @@ type CreateGuestOrderInput struct {
 	AffiliateVisitorKey string
 	ClientIP            string
 	ManualFormData      map[string]jsonmap.JSON
+	AllowAccounts       bool // 含义同 CreateOrderInput.AllowAccounts
 }
 
 // CreateOrderItem 创建订单项输入
@@ -241,6 +246,7 @@ func (s *OrderService) CreateOrder(input CreateOrderInput) (*orderdomain.Order, 
 		ManualFormData:      input.ManualFormData,
 		SkipRiskControl:     input.SkipRiskControl,
 		SkipIPRiskControl:   input.SkipIPRiskControl,
+		AllowAccounts:       input.AllowAccounts,
 	})
 }
 
@@ -268,6 +274,7 @@ func (s *OrderService) CreateGuestOrder(input CreateGuestOrderInput) (*orderdoma
 		ClientIP:            input.ClientIP,
 		IsGuest:             true,
 		ManualFormData:      input.ManualFormData,
+		AllowAccounts:       input.AllowAccounts,
 	})
 }
 
@@ -290,6 +297,7 @@ type orderCreateParams struct {
 	SkipManualFormCheck      bool
 	SkipRiskControl          bool
 	SkipIPRiskControl        bool
+	AllowAccounts            bool
 }
 
 // OrderPreview 订单金额预览
@@ -321,6 +329,7 @@ type OrderPreviewItem struct {
 	PromotionDiscount  money.Amount      `json:"promotion_discount_amount"`
 	WholesaleDiscount  money.Amount      `json:"wholesale_discount_amount"`
 	FulfillmentType    string            `json:"fulfillment_type"`
+	IsAccount          bool              `json:"is_account"`
 }
 
 type orderBuildResult struct {
@@ -353,6 +362,7 @@ func (s *OrderService) PreviewOrder(input CreateOrderInput) (*OrderPreview, erro
 		ClientIP:            input.ClientIP,
 		ManualFormData:      input.ManualFormData,
 		SkipManualFormCheck: true,
+		AllowAccounts:       input.AllowAccounts,
 	}
 	if err := s.checkOrderRisk(&params, false); err != nil {
 		return nil, err
@@ -374,6 +384,7 @@ func (s *OrderService) PreviewGuestOrder(input CreateGuestOrderInput) (*OrderPre
 		ClientIP:            input.ClientIP,
 		IsGuest:             true,
 		ManualFormData:      input.ManualFormData,
+		AllowAccounts:       input.AllowAccounts,
 		SkipManualFormCheck: true,
 	}
 	if err := s.checkOrderRisk(&params, false); err != nil {
@@ -413,6 +424,7 @@ func (s *OrderService) previewOrder(input orderCreateParams) (*OrderPreview, err
 			PromotionDiscount:  item.PromotionDiscount,
 			WholesaleDiscount:  item.WholesaleDiscount,
 			FulfillmentType:    item.FulfillmentType,
+			IsAccount:          item.IsAccount,
 		})
 	}
 	return &OrderPreview{
@@ -616,7 +628,7 @@ func (s *OrderService) createOrder(input orderCreateParams) (*orderdomain.Order,
 				if err != nil {
 					return err
 				}
-				if len(rows) < plan.Item.Quantity {
+				if len(rows) < plan.Item.Quantity || !SecretsMatchItem(plan.Item, rows) {
 					return ErrCardSecretInsufficient
 				}
 				ids := make([]uint, 0, len(rows))

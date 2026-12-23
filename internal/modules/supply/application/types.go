@@ -26,11 +26,14 @@ type SpecInput struct {
 	SKUID           uint   `json:"sku_id"`
 	AccountTypeCode string `json:"account_type_code"`
 	Enabled         bool   `json:"enabled"`
+	DelistDays      *int   `json:"delist_days"`
 }
 
+// UpdateSpecInput 的 DelistDays 为空表示保持原值。
 type UpdateSpecInput struct {
 	AccountTypeCode string `json:"account_type_code"`
 	Enabled         bool   `json:"enabled"`
+	DelistDays      *int   `json:"delist_days"`
 }
 
 // ItemInput 是一个成品号的录入内容。
@@ -145,6 +148,7 @@ type ItemView struct {
 	ID                  uint              `json:"id"`
 	BatchID             uint              `json:"batch_id"`
 	Status              string            `json:"status"`
+	SaleStatus          string            `json:"sale_status"`
 	Revision            int               `json:"revision"`
 	AccountTypeID       uint              `json:"account_type_id"`
 	MaskedFields        map[string]string `json:"masked_fields"`
@@ -154,6 +158,7 @@ type ItemView struct {
 	DelistRequestedAt   *time.Time        `json:"delist_requested_at"`
 	DelistRequestReason string            `json:"delist_request_reason"`
 	DelistDismissReason string            `json:"delist_dismiss_reason"`
+	PurgedAt            *time.Time        `json:"purged_at"`
 	CreatedAt           time.Time         `json:"created_at"`
 	UpdatedAt           time.Time         `json:"updated_at"`
 	ProductLabel

@@ -37,9 +37,11 @@ import (
 	reconciliationupstream "github.com/dujiao-next/internal/modules/reconciliation/infrastructure/upstreamreader"
 	siteconnectionapp "github.com/dujiao-next/internal/modules/siteconnection/application"
 	supplyapp "github.com/dujiao-next/internal/modules/supply/application"
+	supplynotification "github.com/dujiao-next/internal/modules/supply/infrastructure/notificationadapter"
 	broadcastapp "github.com/dujiao-next/internal/modules/telegram/broadcast/application"
 	notifyapp "github.com/dujiao-next/internal/modules/telegram/notify/application"
 	notifybotapi "github.com/dujiao-next/internal/modules/telegram/notify/infrastructure/botapi"
+	zovocardcontract "github.com/dujiao-next/internal/modules/zovocard/contract"
 	zovocardnotification "github.com/dujiao-next/internal/modules/zovocard/infrastructure/notificationadapter"
 	zovoclient "github.com/dujiao-next/internal/modules/zovocard/infrastructure/zovoclient"
 	"github.com/dujiao-next/internal/platform/database/gormdb"
@@ -100,6 +102,7 @@ func (c *Container) initIntegrationServices() {
 		Products:          c.ProductRepo,
 		SKUs:              c.ProductSKURepo,
 		Provider:          zovoclient.New(nil),
+		SupplySKUs:        c.SupplyStore,
 		AppSecretKey:      c.Config.App.SecretKey,
 	})
 	if err != nil {
@@ -112,6 +115,9 @@ func (c *Container) initIntegrationServices() {
 		Products:     c.ProductRepo,
 		SKUs:         c.ProductSKURepo,
 		Users:        c.UserStore,
+		Cards:        c.CardSecretRepo,
+		Restock:      restockBindings{bindings: c.ZovoCardBindingRepo},
+		Alerts:       supplynotification.New(c.NotificationService, c.notificationDefaultLocale),
 		AppSecretKey: c.Config.App.SecretKey,
 	})
 	if err != nil {
@@ -186,4 +192,14 @@ func (c *Container) notificationDefaultLocale() string {
 		logger.Warnw("zovocard_notification_locale_failed", "error", err)
 	}
 	return setting.DefaultLocale
+}
+
+// restockBindings 把卡台绑定适配成供货模块需要的补货检查。
+type restockBindings struct {
+	bindings zovocardcontract.BindingRepository
+}
+
+func (r restockBindings) HasRestockBinding(productID, skuID uint) (bool, error) {
+	binding, err := r.bindings.GetBySKU(productID, skuID)
+	return binding != nil, err
 }

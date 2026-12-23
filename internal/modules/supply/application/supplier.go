@@ -108,34 +108,35 @@ func (s *Service) UpdateSupplier(id uint, input UpdateSupplierInput) error {
 	return s.store.UpdateSupplierProfile(id, name, strings.TrimSpace(input.Note))
 }
 
-// DisableSupplier 停用供应商，并在同一事务内下架其全部未售成品号。返回下架数量。
-func (s *Service) DisableSupplier(id, adminID uint, rawReason string) (int64, error) {
+// DisableSupplier 停用供应商，并在同一事务内下架其全部未售成品号。
+func (s *Service) DisableSupplier(id, adminID uint, rawReason string) (supplycontract.DelistResult, error) {
 	reason, err := requireReason(rawReason)
 	if err != nil {
-		return 0, err
+		return supplycontract.DelistResult{}, err
 	}
 	supplier, err := s.supplierByID(id)
 	if err != nil {
-		return 0, err
+		return supplycontract.DelistResult{}, err
 	}
 	if supplier.IsSelf() {
-		return 0, supplycontract.ErrSupplierSelfLocked
+		return supplycontract.DelistResult{}, supplycontract.ErrSupplierSelfLocked
 	}
 	now := s.now()
-	var delisted int64
+	var result supplycontract.DelistResult
 	err = s.store.WithinTransaction(func(tx supplycontract.Store) error {
-		// 先改状态占住供应商行，之后不会再有新的提交进来。
+		// 先改状态占住供应商行，之后不会再有新的提交或上架进来。
 		if err := tx.SetSupplierStatus(id, supplydomain.SupplierStatusDisabled, &now); err != nil {
 			return err
 		}
-		delisted, err = delistScope(tx, supplycontract.DelistScope{SupplierID: id},
+		var err error
+		result, err = delist(tx, supplycontract.DelistScope{SupplierID: id},
 			supplycontract.Delisting{AdminID: adminID, Reason: reason, At: now})
 		return err
 	})
 	if err != nil {
-		return 0, fmt.Errorf("disable supplier: %w", err)
+		return supplycontract.DelistResult{}, fmt.Errorf("disable supplier: %w", err)
 	}
-	return delisted, nil
+	return result, nil
 }
 
 // EnableSupplier 恢复供应商；停用时下架的成品号不会自动恢复。
@@ -163,12 +164,4 @@ func supplierName(raw string) (string, error) {
 		return "", supplycontract.ErrSupplierInvalid
 	}
 	return name, nil
-}
-
-func delistScope(tx supplycontract.Store, scope supplycontract.DelistScope, delisting supplycontract.Delisting) (int64, error) {
-	count, err := tx.DelistUnsoldItems(scope, delisting)
-	if err != nil {
-		return 0, err
-	}
-	return count, tx.ReleaseClosedClaims(scope)
 }

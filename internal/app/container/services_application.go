@@ -121,6 +121,7 @@ func (c *Container) initApplicationServices() {
 		ResellerPricingResolver: c.ResellerPricingResolver,
 		ResellerAccounting:      c.ResellerAccountingLedger,
 		RiskControlService:      c.OrderRiskControlService,
+		AccountSKUs:             c.SupplyStore,
 		ExpireMinutes:           c.Config.Order.PaymentExpireMinutes,
 	})
 	c.FulfillmentService = fulfillmentapp.New(fulfillmentapp.Options{

@@ -204,6 +204,7 @@ func newFixture(t *testing.T, binding zovocardapp.BindingInput) *fixture {
 		CardSecretBatches: cardsecretgormstore.NewBatch(db),
 		Products:          productgormstore.NewProductStore(db),
 		SKUs:              productgormstore.NewSKUStore(db),
+		SupplySKUs:        noSupplySKUs{},
 		Provider:          provider,
 		AppSecretKey:      "test-secret",
 		ReconcileStates:   zovocardgormstore.NewReconcileStateStore(db),
@@ -434,3 +435,7 @@ func (f *fakeProvider) DisableCDKs(_ context.Context, _ zovocardcontract.Credent
 	}
 	return disabled, nil
 }
+
+type noSupplySKUs struct{}
+
+func (noSupplySKUs) IsSupplySKU(uint) (bool, error) { return false, nil }

@@ -8,6 +8,7 @@ var (
 	ErrBindingNotFound     = errors.New("zovocard binding not found")
 	ErrBindingInvalid      = errors.New("zovocard binding is invalid")
 	ErrBindingExists       = errors.New("zovocard binding already exists for this sku")
+	ErrTargetSupplied      = errors.New("zovocard target sku is reserved for supplied accounts")
 	ErrTargetInvalid       = errors.New("zovocard target product or sku cannot hold card secrets")
 	ErrCountInvalid        = errors.New("zovocard import count is out of range")
 	ErrJobNotFound         = errors.New("zovocard import job not found")

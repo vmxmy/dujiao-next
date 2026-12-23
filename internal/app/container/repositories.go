@@ -53,7 +53,8 @@ func (c *Container) initRepositories() error {
 	c.OrderStore = orderStore
 	c.PaymentStore = paymentgormstore.New(db, c.Config.App.SecretKey)
 	c.PaymentChannelStore = paymentgormstore.NewChannelStore(db)
-	c.CardSecretRepo = cardsecretgormstore.New(db)
+	// 普通卡密的所有写入口都经过这个 Store，入库前检查 SKU 是否由供货独占。
+	c.CardSecretRepo = cardsecretgormstore.New(db).WithStockGuard(supplygormstore.GuardPlainStock)
 	c.CardSecretBatchRepo = cardsecretgormstore.NewBatch(db)
 	c.GiftCardRepo = giftcardgormstore.New(db)
 	c.FulfillmentStore = fulfillmentgormstore.New(db)

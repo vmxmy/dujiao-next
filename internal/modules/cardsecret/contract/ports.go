@@ -36,9 +36,28 @@ type Repository interface {
 	CountReserved(productID, skuID uint) (int64, error)
 	CountStockByProductIDs(productIDs []uint) ([]SKUStockCount, error)
 	Reserve(ids []uint, orderID uint, reservedAt time.Time) (int64, error)
-	ReleaseByOrder(orderID uint) (int64, error)
+	// ReleaseByOrder 释放订单占用。待下架或已过可售期限的行不回到可售，而是直接撤下并返回其 id。
+	ReleaseByOrder(orderID uint) ([]uint, error)
+	// ReleaseAccountsByOrder 与 ReleaseByOrder 相同，但只处理成品号，普通卡密保持原样。
+	ReleaseAccountsByOrder(orderID uint) ([]uint, error)
 	MarkUsed(ids []uint, orderID uint, usedAt time.Time) (int64, error)
 	DeleteByProduct(productID uint) error
+}
+
+// AccountStock 是供货模块上架与下架成品号所需的库存端口，必须在事务句柄上使用。
+type AccountStock interface {
+	// LockByIDs 按 id 顺序锁定并返回卡密行，包含已软删除的行。
+	LockByIDs(ids []uint) ([]cardsecretdomain.Secret, error)
+	CreateBatch(items []cardsecretdomain.Secret) error
+	WithdrawAvailable(ids []uint, at time.Time) ([]uint, error)
+	// RequestWithdraw 把仍被订单占用的行记为待下架，订单释放时由 ReleaseByOrder 撤下。
+	RequestWithdraw(ids []uint, at time.Time) error
+	// SetSaleEndsAt 调整未售出行的可售截止时间。
+	SetSaleEndsAt(id uint, saleEndsAt time.Time) error
+	// ListSaleEnded 列出已过可售期限、没有被占用的成品号行。
+	ListSaleEnded(now time.Time, limit int) ([]uint, error)
+	// CountPlainStock 统计 SKU 上可用或被占用的普通卡密。
+	CountPlainStock(skuID uint) (int64, error)
 }
 
 // BatchRepository 持久化卡密导入批次。

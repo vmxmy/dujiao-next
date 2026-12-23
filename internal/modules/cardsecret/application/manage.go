@@ -1,6 +1,7 @@
 package application
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -83,6 +84,9 @@ func (s *Service) BatchUpdateCardSecretStatus(ids []uint, batchID uint, filter L
 		return 0, err
 	}
 	rows, err := s.secretRepo.BatchUpdateStatus(normalizedIDs, normalizedStatus, time.Now())
+	if errors.Is(err, cardsecretcontract.ErrAccountSKU) {
+		return 0, err
+	}
 	if err != nil {
 		return 0, ErrUpdateFailed
 	}
@@ -114,6 +118,9 @@ func (s *Service) UpdateCardSecret(id uint, secret, status string) (*cardsecretd
 	if item == nil {
 		return nil, ErrNotFound
 	}
+	if item.Kind != cardsecretdomain.KindCard {
+		return nil, cardsecretcontract.ErrAccountManaged
+	}
 	trimmedSecret := strings.TrimSpace(secret)
 	if trimmedSecret != "" {
 		item.Secret = trimmedSecret
@@ -129,6 +136,9 @@ func (s *Service) UpdateCardSecret(id uint, secret, status string) (*cardsecretd
 	}
 	item.UpdatedAt = time.Now()
 	if err := s.secretRepo.Update(item); err != nil {
+		if errors.Is(err, cardsecretcontract.ErrAccountSKU) {
+			return nil, err
+		}
 		return nil, ErrUpdateFailed
 	}
 	return item, nil

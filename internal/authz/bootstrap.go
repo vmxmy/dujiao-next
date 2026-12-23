@@ -119,6 +119,7 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/supply/batches/import", Action: "POST"},
 				{Object: "/admin/supply/batches/:id/delist", Action: "POST"},
 				{Object: "/admin/supply/items", Action: "GET"},
+				{Object: "/admin/supply/items/publish", Action: "POST"},
 				{Object: "/admin/supply/items/:id", Action: "*"},
 				{Object: "/admin/supply/items/:id/withdraw", Action: "POST"},
 				{Object: "/admin/supply/items/:id/approve", Action: "POST"},

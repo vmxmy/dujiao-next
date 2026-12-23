@@ -37,6 +37,8 @@ const (
 	// TaskZovoCardReplenish 卡台 CDK 低库存自动补货任务
 	TaskZovoCardReplenish = constants.TaskZovoCardReplenish
 	TaskZovoCardReconcile = constants.TaskZovoCardReconcile
+	// TaskSupplyMaintenance 成品号临期下架与凭据清除任务
+	TaskSupplyMaintenance = constants.TaskSupplyMaintenance
 	// TaskDownstreamCallback 下游回调通知任务
 	TaskDownstreamCallback = constants.TaskDownstreamCallback
 	// TaskReconciliationRun 对账执行任务
@@ -189,6 +191,11 @@ func NewProcurementSyncAcceptedTask() *asynq.Task {
 // NewZovoCardReplenishTask 创建卡台 CDK 自动补货任务
 func NewZovoCardReplenishTask() *asynq.Task {
 	return asynq.NewTask(TaskZovoCardReplenish, nil)
+}
+
+// NewSupplyMaintenanceTask 创建成品号临期下架与凭据清除任务
+func NewSupplyMaintenanceTask() *asynq.Task {
+	return asynq.NewTask(TaskSupplyMaintenance, nil)
 }
 
 func NewZovoCardReconcileTask() *asynq.Task {

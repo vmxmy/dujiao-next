@@ -403,6 +403,7 @@ const (
 	TaskTelegramBroadcast           = "telegram:broadcast"
 	TaskZovoCardReplenish           = "zovocard:replenish"
 	TaskZovoCardReconcile           = "zovocard:reconcile"
+	TaskSupplyMaintenance           = "supply:maintenance"
 )
 
 // Telegram Bot 群发常量
@@ -572,6 +573,7 @@ const (
 	NotificationBizTypeProcurement     = "procurement"
 	NotificationBizTypeReconciliation  = "reconciliation"
 	NotificationBizTypeZovoCard        = "zovocard"
+	NotificationBizTypeSupply          = "supply"
 )
 
 // 对账差异类型常量

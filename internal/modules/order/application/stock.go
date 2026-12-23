@@ -3,9 +3,12 @@ package application
 import (
 	"strconv"
 	"strings"
+	"time"
 
+	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 
+	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
 
 	"github.com/dujiao-next/internal/constants"
@@ -130,4 +133,74 @@ func applyManualStockByItems(
 		}
 	}
 	return nil
+}
+
+// AccountSKUReader 判断哪些 SKU 按成品号销售。
+type AccountSKUReader interface {
+	AccountSKUIDs(skuIDs []uint) ([]uint, error)
+}
+
+// SecretsMatchItem 确认取到的库存与订单项同类：成品号订单只能交付成品号，普通卡密订单只能交付普通卡密。
+// SKU 在下单后改变用途时，宁可按库存不足处理，也不能交付另一类内容。
+func SecretsMatchItem(item orderdomain.OrderItem, secrets []cardsecretdomain.Secret) bool {
+	for _, secret := range secrets {
+		if (secret.Kind == cardsecretdomain.KindAccount) != item.IsAccount {
+			return false
+		}
+	}
+	return true
+}
+
+// releaseReservedSecrets 释放订单占用的自动发货库存；待下架或已临期的成品号在同一事务内直接下架。
+func releaseReservedSecrets(tx ordercontract.Transaction, orderID uint, now time.Time) error {
+	withdrawn, err := tx.CardSecrets().ReleaseByOrder(orderID)
+	if err != nil || len(withdrawn) == 0 {
+		return err
+	}
+	return tx.AccountItems().CloseWithdrawn(withdrawn, now)
+}
+
+// ReleaseRefundedAccounts 在订单全额退款时放回还没有交付的成品号，父订单会处理全部子订单。
+// 已交付的号保持已售；普通卡密不在这里处理。
+func ReleaseRefundedAccounts(tx ordercontract.Transaction, orderID uint, now time.Time) error {
+	order, err := tx.Orders().GetByID(orderID)
+	if err != nil {
+		return err
+	}
+	if order == nil {
+		return ErrOrderNotFound
+	}
+	for _, refunded := range append(order.Children, *order) {
+		if !hasAccountItem(refunded.Items) {
+			continue
+		}
+		withdrawn, err := tx.CardSecrets().ReleaseAccountsByOrder(refunded.ID)
+		if err != nil {
+			return err
+		}
+		if len(withdrawn) == 0 {
+			continue
+		}
+		if err := tx.AccountItems().CloseWithdrawn(withdrawn, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *OrderService) isAccountSKU(skuID uint) (bool, error) {
+	if s.accountSKUs == nil {
+		return false, nil
+	}
+	ids, err := s.accountSKUs.AccountSKUIDs([]uint{skuID})
+	return len(ids) > 0, err
+}
+
+func hasAccountItem(items []orderdomain.OrderItem) bool {
+	for _, item := range items {
+		if item.IsAccount {
+			return true
+		}
+	}
+	return false
 }

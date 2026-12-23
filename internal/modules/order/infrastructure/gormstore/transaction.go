@@ -19,6 +19,8 @@ import (
 	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	resellergormstore "github.com/dujiao-next/internal/modules/reseller/infrastructure/gormstore"
+	supplycontract "github.com/dujiao-next/internal/modules/supply/contract"
+	supplygormstore "github.com/dujiao-next/internal/modules/supply/infrastructure/gormstore"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
 	walletgormstore "github.com/dujiao-next/internal/modules/wallet/infrastructure/gormstore"
 
@@ -68,6 +70,10 @@ func (tx transaction) ProductSKUs() productcontract.SKURepository {
 
 func (tx transaction) CardSecrets() cardsecretcontract.Repository {
 	return cardsecretgormstore.New(tx.db)
+}
+
+func (tx transaction) AccountItems() supplycontract.OrderItemStore {
+	return supplygormstore.New(tx.db)
 }
 
 func (tx transaction) Coupons() couponcontract.Repository {
