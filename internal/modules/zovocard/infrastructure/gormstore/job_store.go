@@ -84,7 +84,7 @@ func (r *JobStore) SumIssueRequestedSince(bindingID uint, since time.Time) (int,
 	var total int64
 	err := r.db.Model(&zovocarddomain.Job{}).
 		Where("binding_id = ? AND kind = ? AND status <> ? AND created_at >= ?",
-			bindingID, zovocarddomain.JobKindIssue, zovocarddomain.JobStatusFailed, since).
+			bindingID, zovocarddomain.JobKindIssue, zovocarddomain.JobStatusFailed, since.UTC()).
 		Select("COALESCE(SUM(requested), 0)").Scan(&total).Error
 	return int(total), err
 }
