@@ -161,6 +161,7 @@ export interface AdminOrderAccount {
   delivery_id: number
   item_id: number
   replaces_delivery_id: number | null
+  swapped_item_id: number | null
   open_after_sale_id: number
   status: 'active' | 'replaced' | 'refunded'
   refund_kind: '' | 'warranty' | 'goodwill' | 'prior'
@@ -203,6 +204,8 @@ export interface AdminOrder {
   items?: AdminOrderItem[]
   fulfillment?: AdminFulfillment
   accounts?: AdminOrderAccount[]
+  /** 已付款但交付被扣住、等待后台处理的（子）订单。 */
+  held_orders?: { order_id: number; reason: string }[]
   children?: AdminOrder[]
   payments?: AdminPayment[]
   user_display_name?: string

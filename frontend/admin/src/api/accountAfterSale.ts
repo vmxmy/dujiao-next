@@ -33,6 +33,7 @@ export interface AccountAfterSale {
   resolution: string
   resolved_by: number | null
   resolved_at: string | null
+  no_replace_reason: string
   refund_kind: AccountRefundKind | ''
   refund_amount: string | null
 }
@@ -43,6 +44,21 @@ export interface AccountAfterSaleDetail extends AccountAfterSale {
   refundable_amount: string
   screenshot_ids: number[]
   replacement: AccountItemSummary | null
+}
+
+/** 已付款但交付被扣住的（子）订单。 */
+export interface AccountDeliveryHold {
+  order_id: number
+  order_no: string
+  parent_order_id: number | null
+  is_guest: boolean
+  currency: string
+  reason: 'violation_out_of_stock' | 'credentials_unavailable'
+  created_at: string
+  product_title: LocalizedText | null
+  quantity: number
+  available_stock: number
+  refundable_amount: string
 }
 
 export const accountAfterSaleAPI = {
@@ -58,7 +74,9 @@ export const accountAfterSaleAPI = {
   },
   screenshot: (id: number, screenshotId: number) => api.get(`/admin/account-after-sales/${id}/screenshots/${screenshotId}`, { blob: true }),
   replace: (id: number, reason: string) => api.post(`/admin/account-after-sales/${id}/replace`, { reason }),
-  refund: (id: number, kind: AccountRefundKind, reason: string) => api.post(`/admin/account-after-sales/${id}/refund`, { kind, reason }),
+  refund: (id: number, data: { kind: AccountRefundKind; reason: string; no_replace_reason: string }) => api.post(`/admin/account-after-sales/${id}/refund`, data),
   reject: (id: number, reason: string) => api.post(`/admin/account-after-sales/${id}/reject`, { reason }),
+  holds: (params?: Record<string, unknown>) => api.get('/admin/account-delivery-holds', { params }),
+  refundHeld: (orderId: number, reason: string) => api.post(`/admin/orders/${orderId}/refund-held-accounts`, { reason }),
   redeliver: (orderId: number, reason: string) => api.post(`/admin/orders/${orderId}/redeliver-accounts`, { reason }),
 }

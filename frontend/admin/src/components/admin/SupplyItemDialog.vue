@@ -26,6 +26,7 @@ const canReview = computed(() => authStore.hasPermission('POST:/admin/supply/ite
 const canMarkViolation = computed(() => authStore.hasPermission('POST:/admin/supply/items/:id/violation'))
 const violating = ref(false)
 const violationTarget = computed(() => (violating.value && item.value ? { scope: 'item' as const, id: item.value.id } : null))
+const revokedViolations = computed(() => item.value?.violation_history.filter((entry) => entry.revoked_at) ?? [])
 const canReveal = computed(() => authStore.hasPermission('POST:/admin/supply/items/:id/reveal'))
 const canViewProof = computed(() => authStore.hasPermission('GET:/admin/supply/payment-proofs/:id'))
 
@@ -110,7 +111,7 @@ const approve = async () => {
   }
 }
 
-type ReasonAction = 'reject' | 'delist' | 'dismiss' | 'reveal'
+type ReasonAction = 'reject' | 'delist' | 'dismiss' | 'reveal' | 'revokeViolation'
 const reasonAction = ref<ReasonAction>('reject')
 const reasonOpen = ref(false)
 const askReason = (action: ReasonAction) => {
@@ -129,6 +130,7 @@ const runReason = async (reason: string) => {
     return
   }
   const requests: Record<Exclude<ReasonAction, 'reveal' | 'delist'>, () => Promise<unknown>> = {
+    revokeViolation: () => supplyAPI.revokeViolation(current.id, reason),
     reject: () => supplyAPI.rejectItem(current.id, { revision: current.revision, reason }),
     dismiss: () => supplyAPI.dismissDelistRequest(current.id, reason),
   }
@@ -225,7 +227,15 @@ const withdraw = async () => {
           <p class="mt-1 break-words">{{ t('admin.supply.reason') }}: {{ item.violation.reason }}</p>
           <p class="mt-1 break-words">{{ t('admin.supply.violation.basisLabel') }}: {{ item.violation.basis }}</p>
           <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.supply.afterSale.operator', { id: item.violation.admin_id, time: formatDate(item.violation.created_at) }) }}</p>
+          <Button v-if="authStore.isSuper" size="sm" variant="outline" class="mt-2" @click="askReason('revokeViolation')">{{ t('admin.supply.review.revokeViolation') }}</Button>
         </div>
+        <ul v-if="revokedViolations.length > 0" class="space-y-2 text-sm">
+          <li v-for="entry in revokedViolations" :key="entry.id" class="rounded-md border border-border px-3 py-2">
+            <p>{{ t('admin.supply.violation.revoked', { kind: t(`admin.supply.violation.kinds.${entry.kind}`), reason: entry.revoke_reason }) }}</p>
+            <p class="mt-1 break-words text-xs text-muted-foreground">{{ t('admin.supply.reason') }}: {{ entry.reason }} · {{ t('admin.supply.violation.basisLabel') }}: {{ entry.basis }}</p>
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.supply.afterSale.operator', { id: entry.revoked_by ?? '', time: formatDate(entry.revoked_at ?? '') }) }}</p>
+          </li>
+        </ul>
 
         <section v-if="!editing">
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">

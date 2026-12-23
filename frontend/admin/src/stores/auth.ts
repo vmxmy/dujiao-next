@@ -79,6 +79,7 @@ const EXPLICIT_ONLY_PERMISSIONS = [
   'GET:/admin/account-after-sales/:id/screenshots/:screenshot_id',
   'POST:/admin/supplier-settlements/payments',
   'POST:/admin/supplier-settlements/payments/:id/reverse',
+  'POST:/admin/supply/items/:id/revoke-violation',
 ]
 
 /** 判断一组已授予的权限是否覆盖某个操作。 */

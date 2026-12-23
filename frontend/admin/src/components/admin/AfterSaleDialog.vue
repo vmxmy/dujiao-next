@@ -87,11 +87,13 @@ const actionHint = computed(() => {
     note: t(`admin.supply.afterSale.refundNotes.${refundKind.value}`),
   })
 })
-const run = async (reason: string) => {
+/** 还能换号却直接退款时，服务端要求写明没有换号的原因。 */
+const noReplaceLabel = computed(() => (action.value === 'refund' && canReplace.value ? t('admin.supply.afterSale.noReplaceReason') : undefined))
+const run = async (reason: string, noReplaceReason: string) => {
   const id = detail.value!.id
   try {
     if (action.value === 'replace') await accountAfterSaleAPI.replace(id, reason)
-    else if (action.value === 'refund') await accountAfterSaleAPI.refund(id, refundKind.value, reason)
+    else if (action.value === 'refund') await accountAfterSaleAPI.refund(id, { kind: refundKind.value, reason, no_replace_reason: noReplaceReason })
     else await accountAfterSaleAPI.reject(id, reason)
     notifySuccess(t('admin.supply.review.done'))
     emit('changed')
@@ -163,6 +165,10 @@ const run = async (reason: string) => {
                 <p class="text-xs text-muted-foreground">{{ t('admin.supply.afterSale.operator', { id: detail.resolved_by ?? '', time: formatDate(detail.resolved_at ?? '') }) }}</p>
               </dd>
             </div>
+            <div v-if="detail.no_replace_reason">
+              <dt>{{ t('admin.supply.afterSale.noReplaceReason') }}</dt>
+              <dd class="whitespace-pre-wrap break-words">{{ detail.no_replace_reason }}</dd>
+            </div>
             <div v-if="detail.replacement">
               <dt>{{ t('admin.supply.afterSale.replacement') }}</dt>
               <dd>#{{ detail.replacement.item_id }} · <span class="font-mono text-xs">{{ detail.replacement.login_account }}</span> · {{ detail.replacement.supplier_name }}</dd>
@@ -184,7 +190,7 @@ const run = async (reason: string) => {
         </section>
       </div>
 
-      <SupplyReasonDialog v-model:open="actionOpen" :title="actionTitle" :description="actionHint" :destructive="action === 'refund'" :run="run" />
+      <SupplyReasonDialog v-model:open="actionOpen" :title="actionTitle" :description="actionHint" :destructive="action === 'refund'" :extra-label="noReplaceLabel" :run="run" />
     </DialogScrollContent>
   </Dialog>
 </template>
